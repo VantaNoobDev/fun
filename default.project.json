@@ -1,0 +1,100 @@
+{
+  "name": "ObjectAbuse",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": {
+        "$className": "Folder",
+        "Services": {
+          "$className": "Folder",
+          "ObjectService": {
+            "$className": "Folder",
+            "ObjectServiceClient": {
+              "$path": "src/services/ObjectService/Client.luau"
+            },
+            "ObjectServiceUtils": {
+              "$path": "src/services/ObjectService/Utils.luau"
+            }
+          }
+        },
+        "Classes": {
+          "$className": "Folder"
+        },
+        "Modules": {
+          "$className": "Folder",
+          "Bootstrapper": {
+            "$path": "src/modules/Bootstrapper.luau"
+          },
+          "ModuleLoader": {
+            "$path": "src/modules/ModuleLoader.luau"
+          },
+          "NumberUtil": {
+            "$path": "src/modules/NumberUtil.luau"
+          },
+          "ObjectPool": {
+            "$path": "src/modules/ObjectPool.luau"
+          },
+          "RateLimiter": {
+            "$path": "src/modules/RateLimiter.luau"
+          },
+          "RequireUtil": {
+            "$path": "src/modules/RequireUtil.luau"
+          },
+          "StateMachine": {
+            "$path": "src/modules/StateMachine.luau"
+          },
+          "TableUtil": {
+            "$path": "src/modules/TableUtil.luau"
+          }
+        }
+      },
+      "Network": {
+        "$className": "Folder",
+        "ObjectPackets": {
+          "$path": "src/network/ObjectPackets.luau"
+        }
+      },
+      "Assets": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "Objects": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true
+        }
+      },
+      "Packages": {
+        "$path": "Packages"
+      },
+      "UI": {
+        "$path": "src/ui"
+      }
+    },
+    "ServerScriptService": {
+      "Server": {
+        "$path": "src/startup/Server.server.luau"
+      },
+      "Services": {
+        "$className": "Folder",
+        "ObjectService": {
+          "$className": "Folder",
+          "ObjectServiceServer": {
+            "$path": "src/services/ObjectService/Server.luau"
+          }
+        }
+      },
+      "Classes": {
+        "$className": "Folder"
+      },
+      "Modules": {
+        "$className": "Folder"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Client": {
+          "$path": "src/startup/Client.client.luau"
+        }
+      }
+    }
+  }
+}
