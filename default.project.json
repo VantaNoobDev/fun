@@ -46,6 +46,18 @@
           "TableUtil": {
             "$path": "src/modules/TableUtil.luau"
           }
+        },
+        "Config": {
+          "$className": "Folder",
+          "GameConfig": {
+            "$path": "src/config/GameConfig.luau"
+          }
+        },
+        "Data": {
+          "$className": "Folder",
+          "Data": {
+            "$path": "src/data/Data.luau"
+          }
         }
       },
       "Network": {

@@ -3,7 +3,6 @@
 
 const ReplicatedStorage = game:GetService("ReplicatedStorage")
 
--- WaitForChild everywhere: on the client, replication is not guaranteed to be finished when this runs
 const Shared = ReplicatedStorage:WaitForChild("Shared")
 const Modules = Shared:WaitForChild("Modules")
 
@@ -16,6 +15,12 @@ ModuleLoader.loadDescendants(ReplicatedStorage:WaitForChild("Network"))
 -- Every module under Shared.Services is required and its init() is called.
 Bootstrapper.initAll(Shared:WaitForChild("Services"))
 	:andThen(function()
-		print("Client services initialized")
+		print("Client services initialized.")
+	end)
+	:catch(warn)
+
+Bootstrapper.initAll(Shared:WaitForChild("UI"):WaitForChild("Controllers"))
+	:andThen(function()
+		print("Client UI initialized.")
 	end)
 	:catch(warn)

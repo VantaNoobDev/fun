@@ -57,6 +57,10 @@ const _pools: { [string]: ModelPool } = {}
 local _templates: Instance? = nil
 local _folder: Folder? = nil
 local _initialized = false
+local _lastObject = nil
+
+local _objectLimit: number = 10
+local currentObjects: number = 0
 
 -- Internal functions
 
@@ -109,6 +113,17 @@ const function spawnObject(data: SpawnObjectData)
 
 	model:PivotTo(data.Pivot)
 	model.Parent = _folder
+
+	_lastObject = model
+	currentObjects += 1
+
+	if currentObjects >= _objectLimit then
+		Controller.despawnObject(data.Id)
+		currentObjects = 9
+
+		warn("Object limit of: " .. _objectLimit .. " has been exceeded by: " .. model.Name .. ", deleting object.")
+		return
+	end
 
 	const object: ClientObject = {
 		Id = data.Id,
