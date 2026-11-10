@@ -10,7 +10,7 @@ const Modules = Shared:WaitForChild("Modules")
 const Signal = require(ReplicatedStorage.Packages.Signal)
 const ObjectPoolModule = require(Modules.ObjectPool)
 const Network = require(ReplicatedStorage.Network.ObjectPackets)
-local Promise = require(ReplicatedStorage.Packages.Promise)
+--const Promise = require(ReplicatedStorage.Packages.Promise) -- Will be used later. --
 const Utils = require(Shared.Services.ObjectService.ObjectServiceUtils)
 const StateMachine = require(Modules.StateMachine)
 
@@ -385,6 +385,7 @@ function Controller.init(): ()
 
 		if Object then
 			Object.Model:PivotTo(Data.Pivot)
+			Object.DragDetector.Enabled = true
 		end
 	end)
 
@@ -397,10 +398,11 @@ function Controller.init(): ()
 
 		if _activeDrag == Object then
 			_activeDrag = nil
+			_dragUpdateElapsed = 0
 		end
 
-		Object.DragDetector.Enabled = false
 		restoreObjectCollision(Object)
+		Object.DragDetector.Enabled = false
 		Object.Model:PivotTo(Data.Pivot)
 
 		setGrabbed(Data.Id, false)
