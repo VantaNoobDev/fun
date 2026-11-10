@@ -11,7 +11,7 @@ const GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 export type PlayerData = {
 	schemaVersion: number,
 	coins: number,
-	inventory: { [string]: number },
+	inventory: { number },
 	statistics: {
 		kills: number,
 		deaths: number,
@@ -22,7 +22,7 @@ export type PlayerData = {
 const Template: PlayerData = {
 	schemaVersion = 1,
 	coins = GameConfig.Economy.StartingCoins,
-	inventory = {},
+	inventory = { 1 }, -- Id 1 is the default box item.
 	statistics = {
 		kills = 0,
 		deaths = 0,

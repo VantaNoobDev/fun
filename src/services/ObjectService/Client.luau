@@ -1,19 +1,18 @@
 --!strict
 --!native
 
+const Players = game:GetService("Players")
 const ReplicatedStorage = game:GetService("ReplicatedStorage")
+const RunService = game:GetService("RunService")
 
 const Shared = ReplicatedStorage:WaitForChild("Shared")
-const RequireUtil = require(Shared:WaitForChild("Modules"):WaitForChild("RequireUtil"))
-
-const Signal = RequireUtil.Require(ReplicatedStorage, { "Packages", "Signal" })
-
--- Direct requires (not RequireUtil.Require) so the first-party types below keep working
-const ObjectPoolModule = require(Shared:WaitForChild("Modules"):WaitForChild("ObjectPool"))
-const Network = require(ReplicatedStorage:WaitForChild("Network"):WaitForChild("ObjectPackets"))
-const Utils = require(Shared:WaitForChild("Services"):WaitForChild("ObjectService"):WaitForChild("ObjectServiceUtils"))
-
--- Types
+const Modules = Shared:WaitForChild("Modules")
+const Signal = require(ReplicatedStorage.Packages.Signal)
+const ObjectPoolModule = require(Modules.ObjectPool)
+const Network = require(ReplicatedStorage.Network.ObjectPackets)
+local Promise = require(ReplicatedStorage.Packages.Promise)
+const Utils = require(Shared.Services.ObjectService.ObjectServiceUtils)
+const StateMachine = require(Modules.StateMachine)
 
 type ModelPool = ObjectPoolModule.ObjectPool<Model>
 
@@ -22,6 +21,10 @@ type ClientObject = {
 	Name: string,
 	Model: Model,
 	Health: number,
+	DragDetector: DragDetector,
+	DragConnections: { RBXScriptConnection },
+	GrabbedStates: any,
+	OriginalCollision: { [BasePart]: boolean }?,
 }
 
 type SpawnObjectData = {
@@ -37,154 +40,321 @@ type UpdateObjectData = {
 	Broken: boolean,
 }
 
-type SignalLike<T...> = {
-	Connect: (self: SignalLike<T...>, Callback: (T...) -> ()) -> any,
-	Once: (self: SignalLike<T...>, Callback: (T...) -> ()) -> any,
-	Fire: (self: SignalLike<T...>, T...) -> (),
-	Wait: (self: SignalLike<T...>) -> T...,
+type ObjectPositionData = {
+	Id: number,
+	Pivot: CFrame,
 }
+
+type DragRejectedData = {
+	Id: number,
+	Reason: string,
+	Pivot: CFrame,
+}
+
+-- Constants --
+const MAX_DRAG_DISTANCE = 20
 
 const Controller = {
-	ObjectSpawned = Signal.new() :: SignalLike<ClientObject>,
-	ObjectRemoved = Signal.new() :: SignalLike<number>,
+	ObjectSpawned = Signal.new(),
+	ObjectRemoved = Signal.new(),
+	DragRejected = Signal.new(),
 }
 
--- Private state
-
 const _objects: { [number]: ClientObject } = {}
-const _pools: { [string]: ModelPool } = {}
+const _Pools: { [string]: ModelPool } = {}
 
+-- Private states --
 local _templates: Instance? = nil
 local _folder: Folder? = nil
 local _initialized = false
-local _lastObject = nil
+local _activeDrag: ClientObject? = nil
+local _dragUpdateElapsed: number = 0
 
-local _objectLimit: number = 10
-local currentObjects: number = 0
+const _objectLimit = 100
+local _currentObjects = 0
 
--- Internal functions
+const function disableObjectCollision(Object: ClientObject)
+	local OriginalCollision: { [BasePart]: boolean } = {}
 
-const function createPool(name: string): ModelPool
+	for _, Instance in Object.Model:GetDescendants() do
+		if not Instance:IsA("BasePart") then
+			continue
+		end
+
+		OriginalCollision[Instance] = Instance.CanCollide
+		Instance.CanCollide = false
+	end
+
+	Object.OriginalCollision = OriginalCollision
+end
+
+const function restoreObjectCollision(Object: ClientObject)
+	const OriginalCollision = Object.OriginalCollision
+
+	if not OriginalCollision then
+		return
+	end
+
+	for Part, CanCollide in OriginalCollision do
+		if Part.Parent then
+			Part.CanCollide = CanCollide
+		end
+	end
+
+	Object.OriginalCollision = nil
+end
+
+const function createPool(Name: string): ModelPool
 	assert(_templates, "ObjectService client is not initialized")
 
-	const template = _templates:FindFirstChild(name)
-
-	assert(template and template:IsA("Model"), `Missing client object template: {name}`)
+	const Template = _templates:FindFirstChild(Name)
+	assert(Template and Template:IsA("Model"), `Missing client object template: {Name}`)
 
 	return ObjectPoolModule.new(function()
-		return template:Clone()
-	end, function(model: Model)
-		model.Parent = nil
-		model:PivotTo(CFrame.identity)
-		model:SetAttribute("Id", nil)
-		model:SetAttribute("Health", template:GetAttribute("Health"))
-	end, function(model: Model)
-		model:Destroy()
+		return Template:Clone()
+	end, function(Model: Model)
+		Model.Parent = nil
+		Model:PivotTo(CFrame.identity)
+		Model:SetAttribute("Id", nil)
+		Model:SetAttribute("Health", Template:GetAttribute("Health"))
+		Model:SetAttribute("Grabbed", false)
+
+		const Detector = Model:FindFirstChildOfClass("DragDetector") :: DragDetector?
+		if Detector then
+			Detector.Enabled = false
+		end
+	end, function(Model: Model)
+		Model:Destroy()
 	end)
 end
 
-const function getPool(name: string): ModelPool
-	const pool = _pools[name]
+const function getPool(Name: string): ModelPool
+	const Pool = _Pools[Name]
 
-	if pool then
-		return pool
+	if Pool then
+		return Pool
 	end
 
-	const newPool = createPool(name)
-	newPool:Warm(Utils.CLIENT_POOL_WARM_COUNT)
+	const NewPool = createPool(Name)
+	NewPool:Warm(Utils.CLIENT_POOL_WARM_COUNT)
+	_Pools[Name] = NewPool
 
-	_pools[name] = newPool
-
-	return newPool
+	return NewPool
 end
 
-const function spawnObject(data: SpawnObjectData)
-	if _objects[data.Id] then
+const function createGrabbedStateMachine(Object: ClientObject)
+	return StateMachine.new({
+		Initial = "UnGrabbed",
+
+		States = {
+			UnGrabbed = {
+				Transitions = { "Grabbed" },
+				OnEnter = function()
+					Object.Model:SetAttribute("Grabbed", false)
+				end,
+			},
+
+			Grabbed = {
+				Transitions = { "UnGrabbed" },
+				OnEnter = function()
+					Object.Model:SetAttribute("Grabbed", true)
+				end,
+			},
+		},
+	})
+end
+
+const function setGrabbed(Id: number, Grabbed: boolean)
+	const Object = _objects[Id]
+
+	if not Object then
+		return
+	end
+
+	const TargetState = if Grabbed then "Grabbed" else "UnGrabbed"
+	Object.GrabbedStates:Transition(TargetState)
+end
+
+const function finishDrag(Object: ClientObject, Force: boolean?)
+	if _activeDrag ~= Object then
+		return
+	end
+
+	_activeDrag = nil
+	_dragUpdateElapsed = 0
+
+	restoreObjectCollision(Object)
+
+	if Force then
+		Object.DragDetector.Enabled = false
+	end
+
+	Network.packets.DropObject.send({
+		Id = Object.Id,
+		Pivot = Object.Model:GetPivot(),
+	})
+end
+
+const function createDragDetector(Object: ClientObject): DragDetector
+	const Existing = Object.Model:FindFirstChildOfClass("DragDetector") :: DragDetector?
+	const Detector = (Existing or Instance.new("DragDetector")) :: DragDetector
+
+	Detector.Name = "ObjectDragDetector"
+	Detector.RunLocally = true
+	Detector.DragStyle = Enum.DragDetectorDragStyle.TranslateViewPlane
+	Detector.ResponseStyle = Enum.DragDetectorResponseStyle.Geometric
+	Detector.Enabled = true
+	Detector.PermissionPolicy = Enum.DragDetectorPermissionPolicy.Scriptable
+
+	Detector:SetPermissionPolicyFunction(function(Player)
+		return Player == Players.LocalPlayer
+	end)
+
+	Detector.Parent = Object.Model
+
+	return Detector
+end
+
+const function connectDragEvents(Object: ClientObject)
+	table.insert(
+		Object.DragConnections,
+		Object.DragDetector.DragStart:Connect(function()
+			if _objects[Object.Id] ~= Object then
+				return
+			end
+
+			if _activeDrag then
+				return
+			end
+
+			_activeDrag = Object
+			_dragUpdateElapsed = 0
+
+			disableObjectCollision(Object)
+
+			Network.packets.BeginDrag.send(Object.Id)
+		end)
+	)
+
+	table.insert(
+		Object.DragConnections,
+		Object.DragDetector.DragEnd:Connect(function()
+			if _objects[Object.Id] ~= Object then
+				return
+			end
+
+			finishDrag(Object)
+		end)
+	)
+end
+
+const function spawnObject(Data: SpawnObjectData)
+	if _objects[Data.Id] then
 		return
 	end
 
 	assert(_folder, "ObjectService client is not initialized")
 
-	const pool = getPool(data.Name)
-	const model = pool:Acquire()
-
-	model:SetAttribute("Id", data.Id)
-	model:SetAttribute("Health", data.Health)
-
-	model:PivotTo(data.Pivot)
-	model.Parent = _folder
-
-	_lastObject = model
-	currentObjects += 1
-
-	if currentObjects >= _objectLimit then
-		Controller.despawnObject(data.Id)
-		currentObjects = 9
-
-		warn("Object limit of: " .. _objectLimit .. " has been exceeded by: " .. model.Name .. ", deleting object.")
+	if _currentObjects >= _objectLimit then
+		warn(`Object limit of {_objectLimit} reached, ignoring {Data.Name} (Id {Data.Id})`)
 		return
 	end
 
-	const object: ClientObject = {
-		Id = data.Id,
-		Name = data.Name,
-		Model = model,
-		Health = data.Health,
+	const Pool = getPool(Data.Name)
+	const Model = Pool:Acquire()
+
+	Model:SetAttribute("Id", Data.Id)
+	Model:SetAttribute("Health", Data.Health)
+	Model:SetAttribute("Grabbed", false)
+	Model:PivotTo(Data.Pivot)
+	Model.Parent = _folder
+
+	const OldPrompt = Model:FindFirstChild("Grab", true)
+	if OldPrompt and OldPrompt:IsA("ProximityPrompt") then
+		OldPrompt.Enabled = false
+	end
+
+	const Object: ClientObject = {
+		Id = Data.Id,
+		Name = Data.Name,
+		Model = Model,
+		Health = Data.Health,
+		DragDetector = nil :: any,
+		DragConnections = {},
+		GrabbedStates = nil,
 	}
 
-	_objects[data.Id] = object
+	_objects[Data.Id] = Object
+	_currentObjects += 1
 
-	Controller.ObjectSpawned:Fire(object)
+	Object.GrabbedStates = createGrabbedStateMachine(Object)
+	Object.GrabbedStates:Start()
+
+	Object.DragDetector = createDragDetector(Object)
+	connectDragEvents(Object)
+
+	Controller.ObjectSpawned:Fire(Object)
 end
 
-const function updateObject(data: UpdateObjectData)
-	const object = _objects[data.Id]
+const function updateObject(Data: UpdateObjectData)
+	const Object = _objects[Data.Id]
 
-	if not object then
+	if not Object then
 		return
 	end
 
-	object.Health = data.Health
-	object.Model:SetAttribute("Health", data.Health)
+	Object.Health = Data.Health
+	Object.Model:SetAttribute("Health", Data.Health)
 
-	if data.Broken then
-		Controller.despawnObject(data.Id)
+	if Data.Broken then
+		Controller.despawnObject(Data.Id)
 	end
 end
 
--- Public API
-
-function Controller.getObject(id: number): ClientObject?
-	return _objects[id]
+function Controller.getObject(Id: number): ClientObject?
+	return _objects[Id]
 end
 
-function Controller.despawnObject(id: number): ()
-	const object = _objects[id]
+function Controller.getObjects(): { [number]: ClientObject }
+	return _objects
+end
 
-	if not object then
+function Controller.setGrabbed(Id: number, Grabbed: boolean): ()
+	setGrabbed(Id, Grabbed)
+end
+
+function Controller.despawnObject(Id: number): ()
+	const Object = _objects[Id]
+
+	if not Object then
 		return
 	end
 
-	_objects[id] = nil
+	if _activeDrag == Object then
+		_activeDrag = nil
+	end
 
-	const pool = _pools[object.Name]
+	_objects[Id] = nil
+	_currentObjects = math.max(0, _currentObjects - 1)
 
-	if pool then
-		pool:Release(object.Model)
+	for _, Connection in Object.DragConnections do
+		Connection:Disconnect()
+	end
+	table.clear(Object.DragConnections)
+
+	Object.GrabbedStates:Destroy()
+	restoreObjectCollision(Object)
+	Object.DragDetector.Enabled = false
+
+	const Pool = _Pools[Object.Name]
+
+	if Pool then
+		Pool:Release(Object.Model)
 	else
-		object.Model:Destroy()
+		Object.Model:Destroy()
 	end
 
-	Controller.ObjectRemoved:Fire(id)
-end
-
--- Asks the server to interact with an object. The server validates ownership and rate limits it.
-function Controller.interact(id: number): ()
-	if not _objects[id] then
-		return
-	end
-
-	Network.packets.InteractWithObject.send(id)
+	Controller.ObjectRemoved:Fire(Id)
 end
 
 function Controller.init(): ()
@@ -192,11 +362,7 @@ function Controller.init(): ()
 		return
 	end
 
-	-- Resolve templates first: if Assets/Objects is missing this errors with the full path
-	-- and leaves the controller uninitialized, instead of half-connecting listeners.
 	_templates = Utils.GetTemplateFolder()
-
-	_initialized = true
 
 	const folder = Instance.new("Folder")
 	folder.Name = "LocalObjects"
@@ -206,9 +372,89 @@ function Controller.init(): ()
 	Network.packets.SpawnObject.listen(spawnObject)
 	Network.packets.UpdateObject.listen(updateObject)
 
-	Network.packets.RemoveObject.listen(function(id: number)
-		Controller.despawnObject(id)
+	Network.packets.RemoveObject.listen(function(Id: number)
+		Controller.despawnObject(Id)
 	end)
+
+	Network.packets.ObjectState.listen(function(Data)
+		setGrabbed(Data.Id, Data.Grabbed)
+	end)
+
+	Network.packets.ObjectPosition.listen(function(Data: ObjectPositionData)
+		const Object = _objects[Data.Id]
+
+		if Object then
+			Object.Model:PivotTo(Data.Pivot)
+		end
+	end)
+
+	Network.packets.DragRejected.listen(function(Data: DragRejectedData)
+		const Object = _objects[Data.Id]
+
+		if not Object then
+			return
+		end
+
+		if _activeDrag == Object then
+			_activeDrag = nil
+		end
+
+		Object.DragDetector.Enabled = false
+		restoreObjectCollision(Object)
+		Object.Model:PivotTo(Data.Pivot)
+
+		setGrabbed(Data.Id, false)
+
+		task.defer(function()
+			if _objects[Data.Id] == Object then
+				Object.DragDetector.Enabled = true
+			end
+		end)
+
+		Controller.DragRejected:Fire(Data.Id, Data.Reason)
+	end)
+
+	-- Continuously validate drag distance, even when the mouse is stationary.
+	RunService.Heartbeat:Connect(function(deltaTime)
+		const Object = _activeDrag
+
+		if not Object then
+			_dragUpdateElapsed = 0
+			return
+		end
+
+		_dragUpdateElapsed += deltaTime
+
+		if _dragUpdateElapsed >= 0.1 then
+			_dragUpdateElapsed = 0
+
+			Network.packets.DragPosition.send({
+				Id = Object.Id,
+				Pivot = Object.Model:GetPivot(),
+			})
+		end
+
+		if _objects[Object.Id] ~= Object then
+			_activeDrag = nil
+			return
+		end
+
+		const character = Players.LocalPlayer.Character
+		const root = character and character:FindFirstChild("HumanoidRootPart")
+
+		if not root or not root:IsA("BasePart") then
+			finishDrag(Object, true)
+			return
+		end
+
+		const distance = (root.Position - Object.Model:GetPivot().Position).Magnitude
+
+		if distance > MAX_DRAG_DISTANCE then
+			finishDrag(Object, true)
+		end
+	end)
+
+	_initialized = true
 end
 
 return table.freeze(Controller)

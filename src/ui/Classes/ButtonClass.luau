@@ -40,11 +40,11 @@ type NewButton = {
 
 -- Private state
 
-local _buttons: { [string]: ButtonData } = {}
+const _buttons: { [string]: ButtonData } = {}
 
 -- Button Class
 
-local ButtonClass = {}
+const ButtonClass = {}
 
 function ButtonClass.NewButton(button: GuiButton, buttonInformation: NewButton): ButtonSignals
 	assert(not _buttons[buttonInformation.Id], `Button already registered: {buttonInformation.Id}`)

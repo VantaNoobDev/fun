@@ -5,7 +5,6 @@ const Players = game:GetService("Players")
 const ReplicatedStorage = game:GetService("ReplicatedStorage")
 const UI = ReplicatedStorage:WaitForChild("UI")
 
-local UIThemes = require(ReplicatedStorage.UI.Utility.UIThemes)
 const TweenUtil = require(UI.Utility.TweenUtils)
 const UITheme = require(UI.Utility.UIThemes)
 
@@ -19,13 +18,13 @@ type ModalOptions = {
 	OnCancel: (() -> ())?,
 }
 
-const ModalClass = {}
+const ModalController = {}
 
 -- Private states --
 local _screenGui: ScreenGui? = nil
 local _activeModal: Frame? = nil
 
-function ModalClass.Init(): ()
+function ModalController.init(): ()
 	if _screenGui then
 		return
 	end
@@ -39,7 +38,7 @@ function ModalClass.Init(): ()
 	_screenGui = screenGui
 end
 
-function ModalClass.Close(): ()
+function ModalController.Close(): ()
 	const modal = _activeModal
 
 	if not modal then
@@ -48,7 +47,7 @@ function ModalClass.Close(): ()
 
 	_activeModal = nil
 
-	const tween = TweenUtil.Play(modal, TweenInfo.new(UIThemes.Animation.Normal - 0.05), {
+	const tween = TweenUtil.Play(modal, TweenInfo.new(UITheme.Animation.Normal - 0.05), {
 		BackgroundTransparency = 1,
 	})
 
@@ -57,11 +56,11 @@ function ModalClass.Close(): ()
 	modal:Destroy()
 end
 
-function ModalClass.Show(options: ModalOptions): ()
+function ModalController.Show(options: ModalOptions): ()
 	assert(_screenGui, "ModalController is not initialized")
 
 	if _activeModal then
-		ModalClass.Close()
+		ModalController.Close()
 	end
 
 	const overlay = Instance.new("Frame")
@@ -109,7 +108,7 @@ function ModalClass.Show(options: ModalOptions): ()
 	message.TextXAlignment = Enum.TextXAlignment.Left
 	message.Parent = dialog
 
-	local function createButton(name: string, text: string, position: UDim2, color: Color3, callback: (() -> ())?)
+	const function createButton(name: string, text: string, position: UDim2, color: Color3, callback: (() -> ())?)
 		const button = Instance.new("TextButton")
 		button.Name = name
 		button.Position = position
@@ -131,7 +130,7 @@ function ModalClass.Show(options: ModalOptions): ()
 				return
 			end
 
-			ModalClass.Close()
+			ModalController.Close()
 
 			if callback then
 				callback()
@@ -158,4 +157,4 @@ function ModalClass.Show(options: ModalOptions): ()
 	TweenUtil.Play(overlay, TweenInfo.new(UITheme.Animation.Normal), { BackgroundTransparency = 0.4 })
 end
 
-return table.freeze(ModalClass)
+return table.freeze(ModalController)

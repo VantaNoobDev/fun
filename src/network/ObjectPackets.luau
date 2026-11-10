@@ -5,13 +5,15 @@ const ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 const ByteNetMax = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("ByteNetMax"))
 
---[[
-	Direction of each packet:
-		SpawnObject         server -> client   a new object exists
-		UpdateObject        server -> client   health changed / object broke
-		RemoveObject        server -> client   object was despawned
-		InteractWithObject  client -> server   player used an object (server validates ownership + rate limit)
-]]
+-- Packet directions:
+-- SpawnObject       server -> client
+-- UpdateObject      server -> client
+-- RemoveObject      server -> client
+-- ObjectState       server -> client
+-- ObjectPosition    server -> client
+-- DragRejected      server -> client
+-- BeginDrag         client -> server
+-- DropObject        client -> server
 
 return table.freeze(ByteNetMax.defineNamespace("Objects", function()
 	return {
@@ -37,8 +39,44 @@ return table.freeze(ByteNetMax.defineNamespace("Objects", function()
 				value = ByteNetMax.uint32,
 			}),
 
-			InteractWithObject = ByteNetMax.definePacket({
+			ObjectState = ByteNetMax.definePacket({
+				value = ByteNetMax.struct({
+					Id = ByteNetMax.uint32,
+					Grabbed = ByteNetMax.bool,
+				}),
+			}),
+
+			ObjectPosition = ByteNetMax.definePacket({
+				value = ByteNetMax.struct({
+					Id = ByteNetMax.uint32,
+					Pivot = ByteNetMax.cframe,
+				}),
+			}),
+
+			DragRejected = ByteNetMax.definePacket({
+				value = ByteNetMax.struct({
+					Id = ByteNetMax.uint32,
+					Reason = ByteNetMax.string,
+					Pivot = ByteNetMax.cframe,
+				}),
+			}),
+
+			BeginDrag = ByteNetMax.definePacket({
 				value = ByteNetMax.uint32,
+			}),
+
+			DropObject = ByteNetMax.definePacket({
+				value = ByteNetMax.struct({
+					Id = ByteNetMax.uint32,
+					Pivot = ByteNetMax.cframe,
+				}),
+			}),
+
+			DragPosition = ByteNetMax.definePacket({
+				value = ByteNetMax.struct({
+					Id = ByteNetMax.uint32,
+					Pivot = ByteNetMax.cframe,
+				}),
 			}),
 		},
 	}

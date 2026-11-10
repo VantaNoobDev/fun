@@ -7,6 +7,12 @@
         "$className": "Folder",
         "Services": {
           "$className": "Folder",
+          "BuildingService": {
+            "$className": "Folder",
+            "BuildingServiceClient": {
+              "$path": "src/services/BuildingService/Client.luau"
+            }
+          },
           "ObjectService": {
             "$className": "Folder",
             "ObjectServiceClient": {
@@ -53,6 +59,12 @@
             "$path": "src/config/GameConfig.luau"
           }
         },
+        "Controllers": {
+          "$className": "Folder",
+          "BuildingController": {
+            "$path": "src/controllers/BuildingController.luau"
+          }
+        },
         "Data": {
           "$className": "Folder",
           "Data": {
@@ -62,6 +74,9 @@
       },
       "Network": {
         "$className": "Folder",
+        "BuildingPackets": {
+          "$path": "src/network/BuildingPackets.luau"
+        },
         "ObjectPackets": {
           "$path": "src/network/ObjectPackets.luau"
         }
@@ -87,6 +102,12 @@
       },
       "Services": {
         "$className": "Folder",
+        "BuildingService": {
+          "$className": "Folder",
+          "BuildingServiceServer": {
+            "$path": "src/services/BuildingService/Server.luau"
+          }
+        },
         "ObjectService": {
           "$className": "Folder",
           "ObjectServiceServer": {
