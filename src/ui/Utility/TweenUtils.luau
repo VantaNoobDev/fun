@@ -25,7 +25,7 @@ function TweenUtil.PlayAndWait(
 	tweenInfo: TweenInfo,
 	properties: { [string]: any }
 ): Enum.PlaybackState
-	const tween = TweenUtil.Create(instance, tweenInfo, properties)
+	local tween = TweenUtil.Create(instance, tweenInfo, properties)
 
 	tween:Play()
 

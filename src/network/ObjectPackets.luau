@@ -1,9 +1,9 @@
 --!strict
 --!native
 
-const ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-const ByteNetMax = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("ByteNetMax"))
+local ByteNetMax = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("ByteNetMax"))
 
 -- Packet directions:
 -- SpawnObject       server -> client
@@ -66,13 +66,6 @@ return table.freeze(ByteNetMax.defineNamespace("Objects", function()
 			}),
 
 			DropObject = ByteNetMax.definePacket({
-				value = ByteNetMax.struct({
-					Id = ByteNetMax.uint32,
-					Pivot = ByteNetMax.cframe,
-				}),
-			}),
-
-			DragPosition = ByteNetMax.definePacket({
 				value = ByteNetMax.struct({
 					Id = ByteNetMax.uint32,
 					Pivot = ByteNetMax.cframe,

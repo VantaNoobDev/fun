@@ -1,19 +1,19 @@
 --!strict
 --!native
 
-const Players = game:GetService("Players")
-const ReplicatedStorage = game:GetService("ReplicatedStorage")
-const ServerScriptService = game:GetService("ServerScriptService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 
-const Shared = ReplicatedStorage:WaitForChild("Shared")
-const Modules = Shared:WaitForChild("Modules")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Modules = Shared:WaitForChild("Modules")
 
-const NumberUtil = require(Modules.NumberUtil)
-const RateLimiter = require(Modules.RateLimiter)
-const Signal = require(ReplicatedStorage.Packages.Signal)
-const Network = require(ReplicatedStorage.Network.BuildingPackets)
-const ObjectUtils = require(Shared.Services.ObjectService.ObjectServiceUtils)
-const ObjectService = require(ServerScriptService.Services.ObjectService.ObjectServiceServer)
+local NumberUtil = require(Modules.NumberUtil)
+local RateLimiter = require(Modules.RateLimiter)
+local Signal = require(ReplicatedStorage.Packages.Signal)
+local Network = require(ReplicatedStorage.Network.BuildingPackets)
+local ObjectUtils = require(Shared.Services.ObjectService.ObjectServiceUtils)
+local ObjectService = require(ServerScriptService.Services.ObjectService.ObjectServiceServer)
 
 -- This service only authorizes and creates placeable objects.
 -- Dragging itself is handled by DragDetector in the client ObjectService.
@@ -33,23 +33,21 @@ type SignalLike<T...> = {
 	Wait: (self: SignalLike<T...>) -> T...,
 }
 
-const MAX_SPAWN_DISTANCE = 40
-const MAX_OBJECTS_PER_PLAYER = 100
-const SPAWN_RATE_CAPACITY = 5
-const SPAWN_RATE_REFILL = 2
+local MAX_SPAWN_DISTANCE = 40
+local MAX_OBJECTS_PER_PLAYER = 100
+local SPAWN_RATE_CAPACITY = 5
+local SPAWN_RATE_REFILL = 2
 
-const BuildingService = {
+local BuildingService = {
 	ObjectSpawned = Signal.new() :: SignalLike<Player, ObjectInfo>,
 }
 
-const _limiter = RateLimiter.new(SPAWN_RATE_CAPACITY, SPAWN_RATE_REFILL)
-
--- Private states --
+local _limiter = RateLimiter.new(SPAWN_RATE_CAPACITY, SPAWN_RATE_REFILL)
 local _templates: Instance? = nil
 local _initPromise: any = nil
 
-const function isFiniteCFrame(Pivot: CFrame): boolean
-	const Components = { Pivot:GetComponents() }
+local function isFiniteCFrame(Pivot: CFrame): boolean
+	local Components = { Pivot:GetComponents() }
 	for _, Component in Components do
 		if not NumberUtil.IsFinite(Component) then
 			return false
@@ -59,7 +57,7 @@ const function isFiniteCFrame(Pivot: CFrame): boolean
 	return true
 end
 
-const function sendResult(Player: Player, RequestId: number, Success: boolean, ObjectId: number?, Reason: string?)
+local function sendResult(Player: Player, RequestId: number, Success: boolean, ObjectId: number?, Reason: string?)
 	Network.packets.SpawnObjectResult.sendTo({
 		RequestId = RequestId,
 		Success = Success,
@@ -68,8 +66,8 @@ const function sendResult(Player: Player, RequestId: number, Success: boolean, O
 	}, Player)
 end
 
-const function getPlaceableTemplate(Name: string): Model?
-	const Template = _templates and _templates:FindFirstChild(Name)
+local function getPlaceableTemplate(Name: string): Model?
+	local Template = _templates and _templates:FindFirstChild(Name)
 
 	if Template and Template:IsA("Model") and Template:GetAttribute("Placeable") == true then
 		return Template
@@ -78,9 +76,9 @@ const function getPlaceableTemplate(Name: string): Model?
 	return nil
 end
 
-const function isInRange(Player: Player, Position: Vector3): boolean
-	const Character = Player.Character
-	const Root = Character and Character:FindFirstChild("HumanoidRootPart")
+local function isInRange(Player: Player, Position: Vector3): boolean
+	local Character = Player.Character
+	local Root = Character and Character:FindFirstChild("HumanoidRootPart")
 
 	if not Root or not Root:IsA("BasePart") then
 		return false
@@ -89,7 +87,7 @@ const function isInRange(Player: Player, Position: Vector3): boolean
 	return (Root.Position - Position).Magnitude <= MAX_SPAWN_DISTANCE
 end
 
-const function onSpawnObject(Request: SpawnRequest, Player: Player?)
+local function onSpawnObject(Request: SpawnRequest, Player: Player?)
 	if not Player or Player.Parent == nil then
 		return
 	end
@@ -104,7 +102,7 @@ const function onSpawnObject(Request: SpawnRequest, Player: Player?)
 		return
 	end
 
-	const Template = getPlaceableTemplate(Request.Name)
+	local Template = getPlaceableTemplate(Request.Name)
 
 	if not Template then
 		sendResult(Player, Request.RequestId, false, nil, "Object is not placeable")
@@ -116,7 +114,7 @@ const function onSpawnObject(Request: SpawnRequest, Player: Player?)
 		return
 	end
 
-	const Objects = ObjectService.getObjects(Player)
+	local Objects = ObjectService.getObjects(Player)
 	local Count = 0
 
 	for _ in Objects do
@@ -139,7 +137,7 @@ const function onSpawnObject(Request: SpawnRequest, Player: Player?)
 		end)
 end
 
-const function removePlayer(Player: Player)
+local function removePlayer(Player: Player)
 	_limiter:Remove(Player)
 end
 
@@ -148,7 +146,7 @@ function BuildingService.removeObject(Player: Player, Id: number): ()
 end
 
 function BuildingService.getSpawnedCount(Player: Player): number
-	const Objects = ObjectService.getObjects(Player)
+	local Objects = ObjectService.getObjects(Player)
 	local Count = 0
 
 	for _ in Objects do

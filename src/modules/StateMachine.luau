@@ -9,7 +9,7 @@
 
 	Usage:
 
-		const Machine = StateMachine.new({
+		local Machine = StateMachine.new({
 			Initial = "Idle",
 
 			States = {

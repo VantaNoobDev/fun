@@ -1,20 +1,19 @@
 --!strict
 --!native
 
-const Players = game:GetService("Players")
-const ReplicatedStorage = game:GetService("ReplicatedStorage")
-const RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-const Shared = ReplicatedStorage:WaitForChild("Shared")
-const Modules = Shared:WaitForChild("Modules")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Modules = Shared:WaitForChild("Modules")
 
-const Promise = require(ReplicatedStorage.Packages.Promise)
-const Signal = require(ReplicatedStorage.Packages.Signal)
-const NumberUtil = require(Modules.NumberUtil)
-const RateLimiter = require(Modules.RateLimiter)
-const Network = require(ReplicatedStorage.Network.ObjectPackets)
-const Utils = require(Shared.Services.ObjectService.ObjectServiceUtils)
-const StateMachine = require(Modules.StateMachine)
+local Promise = require(ReplicatedStorage.Packages.Promise)
+local Signal = require(ReplicatedStorage.Packages.Signal)
+local NumberUtil = require(Modules.NumberUtil)
+local RateLimiter = require(Modules.RateLimiter)
+local Network = require(ReplicatedStorage.Network.ObjectPackets)
+local Utils = require(Shared.Services.ObjectService.ObjectServiceUtils)
+local StateMachine = require(Modules.StateMachine)
 
 export type ObjectInfo = {
 	Id: number,
@@ -43,38 +42,32 @@ type SignalLike<T...> = {
 	Wait: (self: SignalLike<T...>) -> T...,
 }
 
-const INTERACT_DISTANCE = 15
-const MAX_DROP_DISTANCE = 20
-const MAX_DRAG_DISPLACEMENT = 80
-const INTERACTION_COOLDOWN = 0.5
+local INTERACT_DISTANCE = 15
+local MAX_DROP_DISTANCE = 40
+local MAX_DRAG_DISPLACEMENT = 80
+local INTERACTION_COOLDOWN = 0.5
 
-const Server = {
+local Server = {
 	ObjectGrabbed = Signal.new() :: SignalLike<Player, ObjectInfo>,
 	ObjectReleased = Signal.new() :: SignalLike<Player, ObjectInfo>,
 	ObjectBroken = Signal.new() :: SignalLike<Player, ObjectInfo>,
 }
 
-const _objects = setmetatable({} :: { [Player]: { [number]: ObjectInfo } }, { __mode = "k" })
-const _runtimes = setmetatable({} :: { [Player]: { [number]: ObjectRuntime } }, { __mode = "k" })
-const _heldObjects = setmetatable({} :: { [Player]: number }, { __mode = "k" })
+local _objects = setmetatable({} :: { [Player]: { [number]: ObjectInfo } }, { __mode = "k" })
+local _runtimes = setmetatable({} :: { [Player]: { [number]: ObjectRuntime } }, { __mode = "k" })
+local _heldObjects = setmetatable({} :: { [Player]: number }, { __mode = "k" })
+local _limiter = RateLimiter.new(Utils.INTERACT_RATE_CAPACITY, Utils.INTERACT_RATE_REFILL)
 
--- Latest client-reported position while an object is being dragged.
-const _dragPivots = setmetatable({} :: { [Player]: CFrame }, { __mode = "k" })
-
-const _limiter = RateLimiter.new(Utils.INTERACT_RATE_CAPACITY, Utils.INTERACT_RATE_REFILL)
-
--- Private states --
 local _templates: Instance? = nil
 local _nextObjectId = 0
 local _initPromise: any = nil
 
-const function snapshot(Object: ObjectInfo): ObjectInfo
+local function snapshot(Object: ObjectInfo): ObjectInfo
 	return table.clone(Object)
 end
 
-const function isFiniteCFrame(Pivot: CFrame): boolean
-	const Components = { Pivot:GetComponents() }
-
+local function isFiniteCFrame(Pivot: CFrame): boolean
+	local Components = { Pivot:GetComponents() }
 	for _, Component in Components do
 		if not NumberUtil.IsFinite(Component) then
 			return false
@@ -84,25 +77,25 @@ const function isFiniteCFrame(Pivot: CFrame): boolean
 	return true
 end
 
-const function getTemplate(Name: string): Model
+local function getTemplate(Name: string): Model
 	assert(_templates, "ObjectService is not initialized")
 
-	const Template = _templates:FindFirstChild(Name)
+	local Template = _templates:FindFirstChild(Name)
 	assert(Template and Template:IsA("Model"), `Invalid object template: {Name}`)
 
 	return Template
 end
 
-const function getPlayerObjects(Player: Player): { [number]: ObjectInfo }
-	const Objects = _objects[Player]
+local function getPlayerObjects(Player: Player): { [number]: ObjectInfo }
+	local Objects = _objects[Player]
 	assert(Objects, `No object registry for {Player.Name}`)
 
 	return Objects
 end
 
-const function createObjectInfo(Name: string, Pivot: CFrame): ObjectInfo
-	const Template = getTemplate(Name)
-	const Health = Template:GetAttribute("Health")
+local function createObjectInfo(Name: string, Pivot: CFrame): ObjectInfo
+	local Template = getTemplate(Name)
+	local Health = Template:GetAttribute("Health")
 
 	assert(Utils.IsPositiveFinite(Health), `Invalid Health attribute: {Name}`)
 
@@ -117,25 +110,24 @@ const function createObjectInfo(Name: string, Pivot: CFrame): ObjectInfo
 	}
 end
 
-const function getRuntime(Player: Player, Id: number): ObjectRuntime?
-	const Runtimes = _runtimes[Player]
+local function getRuntime(Player: Player, Id: number): ObjectRuntime?
+	local Runtimes = _runtimes[Player]
 	return Runtimes and Runtimes[Id]
 end
 
-const function getRoot(Player: Player): BasePart?
-	const Character = Player.Character
-	const Root = Character and Character:FindFirstChild("HumanoidRootPart")
+local function getRoot(Player: Player): BasePart?
+	local Character = Player.Character
+	local Root = Character and Character:FindFirstChild("HumanoidRootPart")
 
 	return if Root and Root:IsA("BasePart") then Root else nil
 end
 
-const function isInRange(Player: Player, Position: Vector3, Distance: number): boolean
-	const Root = getRoot(Player)
-
+local function isInRange(Player: Player, Position: Vector3, Distance: number): boolean
+	local Root = getRoot(Player)
 	return Root ~= nil and (Root.Position - Position).Magnitude <= Distance
 end
 
-const function rejectDrag(Player: Player, Object: ObjectInfo, Reason: string)
+local function rejectDrag(Player: Player, Object: ObjectInfo, Reason: string)
 	Network.packets.DragRejected.sendTo({
 		Id = Object.Id,
 		Reason = Reason,
@@ -143,29 +135,8 @@ const function rejectDrag(Player: Player, Object: ObjectInfo, Reason: string)
 	}, Player)
 end
 
--- Releases the currently held object and restores its last confirmed position.
-const function releaseHeldObject(Player: Player, Object: ObjectInfo, Reason: string)
-	const Runtime = getRuntime(Player, Object.Id)
-
-	_heldObjects[Player] = nil
-	_dragPivots[Player] = nil
-
-	if Runtime and Runtime.GrabbedStates:Is("Grabbed") then
-		Runtime.GrabbedStates:Transition("UnGrabbed")
-	end
-
-	Network.packets.ObjectState.sendTo({
-		Id = Object.Id,
-		Grabbed = false,
-	}, Player)
-
-	rejectDrag(Player, Object, Reason)
-
-	Server.ObjectReleased:Fire(Player, snapshot(Object))
-end
-
-const function createRuntime(Player: Player, Object: ObjectInfo): ObjectRuntime
-	const GrabbedStates = StateMachine.new({
+local function createRuntime(Player: Player, Object: ObjectInfo): ObjectRuntime
+	local GrabbedStates = StateMachine.new({
 		Initial = "UnGrabbed",
 
 		States = {
@@ -192,7 +163,7 @@ const function createRuntime(Player: Player, Object: ObjectInfo): ObjectRuntime
 		},
 	})
 
-	const InteractableStates = StateMachine.new({
+	local InteractableStates = StateMachine.new({
 		Initial = "Available",
 
 		States = {
@@ -202,7 +173,6 @@ const function createRuntime(Player: Player, Object: ObjectInfo): ObjectRuntime
 
 			Cooldown = {
 				Transitions = { "Available" },
-
 				Timeout = {
 					Duration = INTERACTION_COOLDOWN,
 					To = "Available",
@@ -220,9 +190,9 @@ const function createRuntime(Player: Player, Object: ObjectInfo): ObjectRuntime
 	}
 end
 
-const function destroyRuntime(Player: Player, Id: number)
-	const Runtimes = _runtimes[Player]
-	const Runtime = Runtimes and Runtimes[Id]
+local function destroyRuntime(Player: Player, Id: number)
+	local Runtimes = _runtimes[Player]
+	local Runtime = Runtimes and Runtimes[Id]
 
 	if not Runtime then
 		return
@@ -233,7 +203,7 @@ const function destroyRuntime(Player: Player, Id: number)
 	Runtime.InteractableStates:Destroy()
 end
 
-const function addPlayer(Player: Player)
+local function addPlayer(Player: Player)
 	if _objects[Player] then
 		return
 	end
@@ -242,8 +212,8 @@ const function addPlayer(Player: Player)
 	_runtimes[Player] = {}
 end
 
-const function removePlayer(Player: Player)
-	const Runtimes = _runtimes[Player]
+local function removePlayer(Player: Player)
+	local Runtimes = _runtimes[Player]
 
 	if Runtimes then
 		for Id in Runtimes do
@@ -254,19 +224,17 @@ const function removePlayer(Player: Player)
 	_objects[Player] = nil
 	_runtimes[Player] = nil
 	_heldObjects[Player] = nil
-	_dragPivots[Player] = nil
-
 	_limiter:Remove(Player)
 end
 
-const function onBeginDrag(Id: number, Player: Player?)
+local function onBeginDrag(Id: number, Player: Player?)
 	if not Player or Player.Parent == nil then
 		return
 	end
 
-	const Objects = _objects[Player]
-	const Object = Objects and Objects[Id]
-	const Runtime = getRuntime(Player, Id)
+	local Objects = _objects[Player]
+	local Object = Objects and Objects[Id]
+	local Runtime = getRuntime(Player, Id)
 
 	if not Object or not Runtime then
 		return
@@ -298,60 +266,17 @@ const function onBeginDrag(Id: number, Player: Player?)
 	end
 
 	_heldObjects[Player] = Id
-	_dragPivots[Player] = Object.Pivot
-
 	Runtime.InteractableStates:Transition("Cooldown")
 end
 
--- Receives the current local drag position from the client.
-const function onDragPosition(Data: { Id: number, Pivot: CFrame }, Player: Player?)
+local function onDropObject(Data: { Id: number, Pivot: CFrame }, Player: Player?)
 	if not Player or Player.Parent == nil then
 		return
 	end
 
-	const Objects = _objects[Player]
-	const Object = Objects and Objects[Data.Id]
-	const Runtime = getRuntime(Player, Data.Id)
-
-	if not Object or not Runtime then
-		return
-	end
-
-	if _heldObjects[Player] ~= Data.Id or not Runtime.GrabbedStates:Is("Grabbed") then
-		return
-	end
-
-	if not isFiniteCFrame(Data.Pivot) then
-		releaseHeldObject(Player, Object, "Invalid drag position")
-		return
-	end
-
-	const NewPosition = Data.Pivot.Position
-	const Displacement = (NewPosition - Object.Pivot.Position).Magnitude
-
-	if Displacement > MAX_DRAG_DISPLACEMENT then
-		releaseHeldObject(Player, Object, "Maximum drag displacement exceeded")
-		return
-	end
-
-	if not isInRange(Player, NewPosition, MAX_DROP_DISTANCE) then
-		releaseHeldObject(Player, Object, "Dragged object is too far away")
-		return
-	end
-
-	-- Keep this separate from Object.Pivot.
-	-- Object.Pivot remains the last confirmed position until the object is dropped.
-	_dragPivots[Player] = Data.Pivot
-end
-
-const function onDropObject(Data: { Id: number, Pivot: CFrame }, Player: Player?)
-	if not Player or Player.Parent == nil then
-		return
-	end
-
-	const Objects = _objects[Player]
-	const Object = Objects and Objects[Data.Id]
-	const Runtime = getRuntime(Player, Data.Id)
+	local Objects = _objects[Player]
+	local Object = Objects and Objects[Data.Id]
+	local Runtime = getRuntime(Player, Data.Id)
 
 	if not Object or not Runtime then
 		return
@@ -363,73 +288,43 @@ const function onDropObject(Data: { Id: number, Pivot: CFrame }, Player: Player?
 	end
 
 	if not isFiniteCFrame(Data.Pivot) then
-		releaseHeldObject(Player, Object, "Invalid drop position")
+		rejectDrag(Player, Object, "Invalid drop position")
+		_heldObjects[Player] = nil
+		Runtime.GrabbedStates:Transition("UnGrabbed")
+		Network.packets.ObjectState.sendTo({ Id = Object.Id, Grabbed = false }, Player)
 		return
 	end
 
-	const NewPosition = Data.Pivot.Position
-	const Displacement = (NewPosition - Object.Pivot.Position).Magnitude
+	local NewPosition = Data.Pivot.Position
+	local Displacement = (NewPosition - Object.Pivot.Position).Magnitude
 
-	if Displacement > MAX_DRAG_DISPLACEMENT then
-		releaseHeldObject(Player, Object, "Maximum drag displacement exceeded")
-		return
-	end
-
-	if not isInRange(Player, NewPosition, MAX_DROP_DISTANCE) then
-		releaseHeldObject(Player, Object, "Drop position is out of range")
+	if Displacement > MAX_DRAG_DISPLACEMENT or not isInRange(Player, NewPosition, MAX_DROP_DISTANCE) then
+		rejectDrag(Player, Object, "Drop position is out of range")
+		_heldObjects[Player] = nil
+		Runtime.GrabbedStates:Transition("UnGrabbed")
+		Network.packets.ObjectState.sendTo({ Id = Object.Id, Grabbed = false }, Player)
 		return
 	end
 
 	Object.Pivot = Data.Pivot
-
 	_heldObjects[Player] = nil
-	_dragPivots[Player] = nil
-
 	Runtime.GrabbedStates:Transition("UnGrabbed")
 
-	Network.packets.ObjectState.sendTo({
-		Id = Object.Id,
-		Grabbed = false,
-	}, Player)
-
-	Network.packets.ObjectPosition.sendTo({
-		Id = Object.Id,
-		Pivot = Object.Pivot,
-	}, Player)
+	Network.packets.ObjectState.sendTo({ Id = Object.Id, Grabbed = false }, Player)
+	Network.packets.ObjectPosition.sendTo({ Id = Object.Id, Pivot = Object.Pivot }, Player)
 
 	Server.ObjectReleased:Fire(Player, snapshot(Object))
 end
 
--- Continuously checks the latest client-reported drag position.
-const function updateHeldObjects()
-	for Player, Id in _heldObjects :: any do -- Any because it errors inside vscode --
-		const Objects = _objects[Player]
-		const Object = Objects and Objects[Id]
-
-		if not Object then
-			_heldObjects[Player] = nil
-			_dragPivots[Player] = nil
-			continue
-		end
-
-		const DragPivot = _dragPivots[Player] or Object.Pivot
-
-		if not isInRange(Player, DragPivot.Position, MAX_DROP_DISTANCE) then
-			releaseHeldObject(Player, Object, "You moved too far away from the object")
-		end
-	end
-end
-
 function Server.getObject(Player: Player, Id: number): ObjectInfo?
-	const Objects = _objects[Player]
-	const Object = Objects and Objects[Id]
-
+	local Objects = _objects[Player]
+	local Object = Objects and Objects[Id]
 	return if Object then snapshot(Object) else nil
 end
 
 function Server.getObjects(Player: Player): { [number]: ObjectInfo }
-	const Objects = getPlayerObjects(Player)
-	const Result = {}
+	local Objects = getPlayerObjects(Player)
+	local Result = {}
 
 	for Id, Object in Objects do
 		Result[Id] = snapshot(Object)
@@ -439,15 +334,14 @@ function Server.getObjects(Player: Player): { [number]: ObjectInfo }
 end
 
 function Server.isObjectGrabbed(Player: Player, Id: number): boolean
-	const Runtime = getRuntime(Player, Id)
-
+	local Runtime = getRuntime(Player, Id)
 	return Runtime ~= nil and Runtime.GrabbedStates:Is("Grabbed")
 end
 
 function Server.spawnObject(Player: Player, Name: string, Pivot: CFrame)
 	return Promise.try(function()
-		const Objects = getPlayerObjects(Player)
-		const Object = createObjectInfo(Name, Pivot)
+		local Objects = getPlayerObjects(Player)
+		local Object = createObjectInfo(Name, Pivot)
 
 		Objects[Object.Id] = Object
 		_runtimes[Player][Object.Id] = createRuntime(Player, Object)
@@ -464,20 +358,17 @@ function Server.spawnObject(Player: Player, Name: string, Pivot: CFrame)
 end
 
 function Server.despawnObject(Player: Player, Id: number): ()
-	const Objects = _objects[Player]
+	local Objects = _objects[Player]
 
 	if not Objects or not Objects[Id] then
 		return
 	end
 
-	if _heldObjects[Player] == Id then
-		_heldObjects[Player] = nil
-		_dragPivots[Player] = nil
-	end
-
 	destroyRuntime(Player, Id)
 	Objects[Id] = nil
-
+	if _heldObjects[Player] == Id then
+		_heldObjects[Player] = nil
+	end
 	Network.packets.RemoveObject.sendTo(Id, Player)
 end
 
@@ -485,14 +376,12 @@ function Server.damageObject(Player: Player, Id: number, Amount: number)
 	return Promise.try(function()
 		assert(Utils.IsPositiveFinite(Amount), "Invalid damage amount")
 
-		const Objects = getPlayerObjects(Player)
-		const Object = Objects[Id]
-
+		local Objects = getPlayerObjects(Player)
+		local Object = Objects[Id]
 		assert(Object, `Object {Id} does not exist`)
 
 		Object.Health = math.max(0, Object.Health - Amount)
-
-		const Broken = Object.Health <= 0
+		local Broken = Object.Health <= 0
 
 		Network.packets.UpdateObject.sendTo({
 			Id = Object.Id,
@@ -501,14 +390,11 @@ function Server.damageObject(Player: Player, Id: number, Amount: number)
 		}, Player)
 
 		if Broken then
-			if _heldObjects[Player] == Id then
-				_heldObjects[Player] = nil
-				_dragPivots[Player] = nil
-			end
-
 			destroyRuntime(Player, Id)
 			Objects[Id] = nil
-
+			if _heldObjects[Player] == Id then
+				_heldObjects[Player] = nil
+			end
 			Server.ObjectBroken:Fire(Player, snapshot(Object))
 		end
 
@@ -525,10 +411,7 @@ function Server.init()
 		_templates = Utils.GetTemplateFolder()
 
 		Network.packets.BeginDrag.listen(onBeginDrag)
-		Network.packets.DragPosition.listen(onDragPosition)
 		Network.packets.DropObject.listen(onDropObject)
-
-		RunService.Heartbeat:Connect(updateHeldObjects)
 
 		Players.PlayerAdded:Connect(addPlayer)
 		Players.PlayerRemoving:Connect(removePlayer)

@@ -1,9 +1,9 @@
 --!strict
 --!native
 
-const ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-const ByteNetMax = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("ByteNetMax"))
+local ByteNetMax = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("ByteNetMax"))
 
 -- Spawn requests are client -> server. Results are server -> requesting client.
 return table.freeze(ByteNetMax.defineNamespace("Building", function()
