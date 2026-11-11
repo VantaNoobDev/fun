@@ -2,65 +2,78 @@
 --!native
 
 --[[
-	StateMachine
-	------------
+        StateMachine
+        ------------
 
-	Reusable finite state machine.
+        Reusable finite state machine.
 
-	Usage:
+        Usage:
 
-		local Machine = StateMachine.new({
-			Initial = "Idle",
+                local Machine = StateMachine.new({
+                        Initial = "Idle",
 
-			States = {
-				Idle = {
-					Transitions = { "Working" },
-					Events = {
-						Start = "Working",
-					},
-				},
+                        States = {
+                                Idle = {
+                                        Transitions = { "Working" },
+                                        Events = {
+                                                Start = "Working",
+                                        },
+                                },
 
-				Working = {
-					Transitions = { "Idle" },
+                                Working = {
+                                        Transitions = { "Idle" },
 
-					Guard = function(From)
-						return true
-					end,
+                                        Guard = function(From)
+                                                return true
+                                        end,
 
-					OnEnter = function(Context, From)
-						Context.Trove:Add(function()
-							print("Left Working")
-						end)
-					end,
+                                        OnEnter = function(Context, From)
+                                                Context.Trove:Add(function()
+                                                        print("Left Working")
+                                                end)
+                                        end,
 
-					OnExit = function(Context, To)
-					end,
+                                        OnExit = function(Context, To)
+                                        end,
 
-					OnUpdate = function(Context, DeltaTime)
-					end,
+                                        OnUpdate = function(Context, DeltaTime)
+                                        end,
 
-					Timeout = {
-						Duration = 5,
-						To = "Idle",
-					},
-				},
-			},
-		})
+                                        Timeout = {
+                                                Duration = 5,
+                                                To = "Idle",
+                                        },
+                                },
+                        },
+                })
 
-		Machine:Start()
-		Machine:Transition("Working")
-		Machine:Send("Start")
+                Machine:Start()
+                Machine:Transition("Working")
+                Machine:Send("Start")
 
-		Machine.Changed:Connect(function(To, From)
-		end)
+                Machine.Changed:Connect(function(To, From)
+                end)
 
-	Notes:
+                Machine.Rejected:Connect(function(To, From, Reason)
+                        warn(`{From} -> {To} rejected: {Reason}`)
+                end)
 
-		- Transitions requested inside callbacks are queued.
-		- Callbacks are error-isolated.
-		- Each state's Trove is cleaned when that state exits.
-		- Timeout transitions are automatically cleaned on state exit.
-		- Destroy() cleans resources without calling OnExit.
+        Notes:
+
+                - Transitions requested inside callbacks (including Changed
+                  and Rejected listeners) are queued.
+                - Transition() returning true means "executed or queued", not
+                  "succeeded". A queued transition that later fails fires
+                  Rejected. Listen to Changed / Rejected for the real outcome.
+                - Transitions = nil means any state is allowed. Transitions = {}
+                  means no state is allowed.
+                - Callbacks are error-isolated.
+                - Each state's Trove is cleaned when that state exits.
+                - Timeout transitions are automatically cleaned on state exit.
+                - Destroy() cleans resources without calling OnExit. Pending
+                  WaitForState promises are cancelled.
+                - Calling Transition / Send / Can on a destroyed machine
+                  returns false instead of throwing.
 ]]
 
 const ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -86,6 +99,8 @@ type ConnectionLike = {
 	Connected: boolean,
 }
 
+export type RejectReason = "SameState" | "NotAllowed" | "Guard" | "GuardError"
+
 type ChangedSignal<State> = {
 	Connect: (self: ChangedSignal<State>, Callback: (To: State, From: State?) -> ()) -> ConnectionLike,
 
@@ -97,11 +112,31 @@ type ChangedSignal<State> = {
 	Destroy: (self: ChangedSignal<State>) -> (),
 }
 
+type RejectedSignal<State> = {
+	Connect: (
+		self: RejectedSignal<State>,
+		Callback: (To: State, From: State?, Reason: RejectReason) -> ()
+	) -> ConnectionLike,
+
+	Once: (
+		self: RejectedSignal<State>,
+		Callback: (To: State, From: State?, Reason: RejectReason) -> ()
+	) -> ConnectionLike,
+
+	Fire: (self: RejectedSignal<State>, To: State, From: State?, Reason: RejectReason) -> (),
+
+	Wait: (self: RejectedSignal<State>) -> (State, State?, RejectReason),
+	Destroy: (self: RejectedSignal<State>) -> (),
+}
+
 -- Declared before StateContext to avoid a forward type reference.
 export type StateMachine<State> = {
 	Changed: ChangedSignal<State>,
+	Rejected: RejectedSignal<State>,
 
 	Start: (self: StateMachine<State>, ...any) -> (),
+
+	-- true = executed or queued, false = rejected immediately.
 	Transition: (self: StateMachine<State>, To: State, ...any) -> boolean,
 	Send: (self: StateMachine<State>, Event: string, ...any) -> boolean,
 	Can: (self: StateMachine<State>, To: State, ...any) -> boolean,
@@ -157,6 +192,7 @@ type QueuedTransition<State> = {
 
 const DEFAULT_HISTORY_SIZE = 10
 const MAX_QUEUE_DRAIN = 64
+const DESTROYED_MESSAGE = "StateMachine destroyed"
 
 --// Constructor
 
@@ -167,29 +203,42 @@ function StateMachine.new<State>(Config: StateMachineConfig<State>): StateMachin
 	assert(Config.States[Config.Initial] ~= nil, `Initial state "{tostring(Config.Initial)}" is not defined`)
 
 	-- Validate the configuration before creating the machine.
-	for Name, StateConfig in Config.States do
-		for _, Target in StateConfig.Transitions or {} do
+	for Name, StateData in Config.States do
+		const Allowed = StateData.Transitions
+
+		for _, Target in Allowed or {} do
 			assert(
 				Config.States[Target] ~= nil,
 				`State "{tostring(Name)}" allows unknown transition "{tostring(Target)}"`
 			)
 		end
 
-		for Event, Handler in StateConfig.Events or {} do
+		for Event, Handler in StateData.Events or {} do
+			-- Function handlers pick their target at runtime, so only static targets can be checked.
 			if type(Handler) ~= "function" then
 				assert(
 					Config.States[Handler :: State] ~= nil,
 					`State "{tostring(Name)}" event "{Event}" targets unknown state "{tostring(Handler)}"`
 				)
+
+				assert(
+					Allowed == nil or table.find(Allowed, Handler :: State) ~= nil,
+					`State "{tostring(Name)}" event "{Event}" targets "{tostring(Handler)}", which is not in its Transitions`
+				)
 			end
 		end
 
-		if StateConfig.Timeout then
-			assert(StateConfig.Timeout.Duration > 0, `State "{tostring(Name)}" has an invalid Timeout.Duration`)
+		if StateData.Timeout then
+			assert(StateData.Timeout.Duration > 0, `State "{tostring(Name)}" has an invalid Timeout.Duration`)
 
 			assert(
-				Config.States[StateConfig.Timeout.To] ~= nil,
-				`State "{tostring(Name)}" Timeout targets unknown state "{tostring(StateConfig.Timeout.To)}"`
+				Config.States[StateData.Timeout.To] ~= nil,
+				`State "{tostring(Name)}" Timeout targets unknown state "{tostring(StateData.Timeout.To)}"`
+			)
+
+			assert(
+				Allowed == nil or table.find(Allowed, StateData.Timeout.To) ~= nil,
+				`State "{tostring(Name)}" Timeout.To "{tostring(StateData.Timeout.To)}" is not in its Transitions`
 			)
 		end
 	end
@@ -198,6 +247,7 @@ function StateMachine.new<State>(Config: StateMachineConfig<State>): StateMachin
 
 	return setmetatable({
 		Changed = MachineTrove:Add(Signal.new()),
+		Rejected = MachineTrove:Add(Signal.new()),
 
 		_config = Config,
 		_machineTrove = MachineTrove,
@@ -205,6 +255,7 @@ function StateMachine.new<State>(Config: StateMachineConfig<State>): StateMachin
 
 		_context = nil,
 		_state = nil,
+		_previous = nil,
 
 		_history = {},
 		_historySize = math.max(1, Config.HistorySize or DEFAULT_HISTORY_SIZE),
@@ -235,6 +286,7 @@ function StateMachine:_enter(To: any, From: any, ...: any)
 	const ToConfig = self._config.States[To]
 
 	self._state = To
+	self._previous = From
 
 	self._context = {
 		Machine = self,
@@ -270,9 +322,13 @@ function StateMachine:_enter(To: any, From: any, ...: any)
 end
 
 function StateMachine:_execute(To: any, ...: any): boolean
+	if self._destroyed or not self._started then
+		return false
+	end
+
 	const From = self._state
 
-	if self._destroyed or not self._started or From == nil or From == To then
+	if From == nil then
 		return false
 	end
 
@@ -283,19 +339,37 @@ function StateMachine:_execute(To: any, ...: any): boolean
 		return false
 	end
 
-	if FromConfig.Transitions and not table.find(FromConfig.Transitions, To) then
-		return false
-	end
+	-- Stay busy for the whole transition, including Guard, Rejected and
+	-- Changed, so anything requested from those callbacks is queued.
+	self._busy = true
 
-	if ToConfig.Guard then
+	local Reason: RejectReason? = nil
+
+	if From == To then
+		Reason = "SameState"
+	elseif FromConfig.Transitions and not table.find(FromConfig.Transitions, To) then
+		Reason = "NotAllowed"
+	elseif ToConfig.Guard then
 		const Ok, Allowed = self:_call(`{tostring(To)}.Guard`, ToConfig.Guard, From, ...)
 
-		if not Ok or Allowed ~= true then
-			return false
+		if not Ok then
+			Reason = "GuardError"
+		elseif Allowed ~= true then
+			Reason = "Guard"
 		end
 	end
 
-	self._busy = true
+	-- A Guard may have destroyed the machine.
+	if self._destroyed then
+		self._busy = false
+		return false
+	end
+
+	if Reason ~= nil then
+		self.Rejected:Fire(To, From, Reason)
+		self._busy = false
+		return false
+	end
 
 	if FromConfig.OnExit then
 		self:_call(`{tostring(From)}.OnExit`, FromConfig.OnExit, self._context, To)
@@ -312,14 +386,15 @@ function StateMachine:_execute(To: any, ...: any): boolean
 
 	self:_enter(To, From, ...)
 
-	self._busy = false
-
 	-- OnEnter may have destroyed the machine.
 	if self._destroyed then
+		self._busy = false
 		return true
 	end
 
 	self.Changed:Fire(To, From)
+
+	self._busy = false
 
 	return true
 end
@@ -355,13 +430,15 @@ function StateMachine:Start(...: any)
 
 	self:_enter(self._config.Initial, nil, ...)
 
-	self._busy = false
-
 	if self._destroyed then
+		self._busy = false
 		return
 	end
 
+	-- Stay busy while Changed fires so listener transitions are queued.
 	self.Changed:Fire(self._config.Initial, nil)
+
+	self._busy = false
 
 	self:_drain()
 end
@@ -375,7 +452,7 @@ function StateMachine:Destroy()
 
 	table.clear(self._queue)
 
-	-- Cleans the active state, pending waits, and Changed signal.
+	-- Cleans the active state, pending waits, and the Changed / Rejected signals.
 	-- Does not call OnExit.
 	self._machineTrove:Destroy()
 end
@@ -383,7 +460,12 @@ end
 --// Transitions
 
 function StateMachine:Transition(To: any, ...: any): boolean
-	assert(not self._destroyed, "Cannot transition a destroyed StateMachine")
+	-- Timers and async code can race with Destroy, so this must not throw.
+	if self._destroyed then
+		return false
+	end
+
+	-- Unknown states are programmer errors and still assert.
 	assert(self._config.States[To] ~= nil, `Unknown state "{tostring(To)}"`)
 
 	if not self._started then
@@ -391,6 +473,7 @@ function StateMachine:Transition(To: any, ...: any): boolean
 	end
 
 	-- Queue transitions requested from inside callbacks.
+	-- Returns true for "queued"; the outcome arrives via Changed or Rejected.
 	if self._busy then
 		table.insert(self._queue, {
 			To = To,
@@ -412,8 +495,8 @@ function StateMachine:Send(Event: string, ...: any): boolean
 		return false
 	end
 
-	const StateConfig = self._config.States[self._state]
-	const Handler: any = StateConfig.Events and StateConfig.Events[Event]
+	const StateData = self._config.States[self._state]
+	const Handler: any = StateData.Events and StateData.Events[Event]
 
 	if Handler == nil then
 		return false
@@ -490,7 +573,8 @@ function StateMachine:Is(Target: any): boolean
 end
 
 function StateMachine:GetPrevious()
-	return self._history[#self._history - 1]
+	-- Tracked separately so it still works with HistorySize = 1.
+	return self._previous
 end
 
 function StateMachine:GetHistory()
@@ -502,11 +586,12 @@ end
 function StateMachine:WaitForState(Target: any, Timeout: number?)
 	assert(self._config.States[Target] ~= nil, `Unknown state "{tostring(Target)}"`)
 
-	local Pending = Promise.new(function(Resolve, _, OnCancel)
-		if self._destroyed then
-			return
-		end
+	-- Reject instead of leaving the promise pending forever.
+	if self._destroyed then
+		return Promise.reject(DESTROYED_MESSAGE)
+	end
 
+	local Pending = Promise.new(function(Resolve, _, OnCancel)
 		if self._state == Target then
 			Resolve(Target)
 			return
@@ -535,6 +620,7 @@ function StateMachine:WaitForState(Target: any, Timeout: number?)
 		Pending = Pending:timeout(Timeout, `Timed out waiting for state "{tostring(Target)}"`)
 	end
 
+	-- Destroy() cancels this promise through the machine Trove.
 	return self._machineTrove:AddPromise(Pending)
 end
 

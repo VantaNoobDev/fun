@@ -52,8 +52,6 @@ type DragRejectedData = {
 }
 
 -- Constants --
--- It is a little SMALLER than the server's limit, so the client ends the drag first and the server (which has the
--- final say) only rejects cheaters or really laggy connections, not honest players standing right at the edge.
 const MAX_DRAG_DISTANCE = Utils.MAX_DROP_DISTANCE - Utils.CLIENT_DRAG_MARGIN
 
 -- Attempts are spaced wider than the server's limiter refill (one per 2s), so a retry is never rate limited.
@@ -74,7 +72,6 @@ local _templates: Instance? = nil
 local _folder: Folder? = nil
 local _initialized = false
 local _activeDrag: ClientObject? = nil
-local _dragOrigin: Vector3? = nil
 local _dragUpdateElapsed: number = 0
 
 const _objectLimit = Utils.MAX_OBJECTS_PER_PLAYER
@@ -236,7 +233,6 @@ const function connectDragEvents(Object: ClientObject)
 
 			_activeDrag = Object
 			_dragUpdateElapsed = 0
-			_dragOrigin = Object.Model:GetPivot().Position
 
 			disableObjectCollision(Object)
 
@@ -483,9 +479,7 @@ function Controller.init(): ()
 
 		const distance = (root.Position - Object.Model:GetPivot().Position).Magnitude
 
-		const OriginDistance = if _dragOrigin then (root.Position - _dragOrigin).Magnitude else 0
-
-		if distance > MAX_DRAG_DISTANCE or OriginDistance > MAX_DRAG_DISTANCE then
+		if distance > MAX_DRAG_DISTANCE then
 			finishDrag(Object, true)
 		end
 	end)
