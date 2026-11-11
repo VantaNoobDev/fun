@@ -35,7 +35,7 @@ type ButtonData = {
 
 type NewButton = {
 	Id: string,
-	FunctionNames: { ButtonEvent },
+	FunctionNames: { [ButtonEvent]: (...any) -> () },
 }
 
 -- Private state
@@ -53,17 +53,16 @@ function ButtonClass.NewButton(button: GuiButton, buttonInformation: NewButton):
 	const buttonSignals: ButtonSignals = {}
 	const buttonConnections: ButtonConnections = {}
 
-	for _, functionName in buttonInformation.FunctionNames do
-		assert(not buttonSignals[functionName], `Duplicate button event: {functionName}`)
-
+	for eventName, callback in buttonInformation.FunctionNames do
 		const customSignal = Signal.new() :: SignalLike<...any>
-		buttonSignals[functionName] = customSignal
+		customSignal:Connect(callback)
+		buttonSignals[eventName] = customSignal
 
-		const connection = button[functionName]:Connect(function(...)
+		const robloxSignal = (button :: any)[eventName] :: RBXScriptSignal
+
+		buttonConnections[eventName] = robloxSignal:Connect(function(...)
 			customSignal:Fire(...)
 		end)
-
-		buttonConnections[functionName] = connection
 	end
 
 	_buttons[buttonInformation.Id] = {
