@@ -1,16 +1,18 @@
 --!strict
 --!native
 
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+const Players = game:GetService("Players")
+const ReplicatedStorage = game:GetService("ReplicatedStorage")
+const RunService = game:GetService("RunService")
 
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Modules = Shared:WaitForChild("Modules")
-local Signal = require(ReplicatedStorage.Packages.Signal)
-local ObjectPoolModule = require(Modules.ObjectPool)
-local Network = require(ReplicatedStorage.Network.ObjectPackets)
-local Utils = require(Shared.Services.ObjectService.ObjectServiceUtils)
-local StateMachine = require(Modules.StateMachine)
+const Shared = ReplicatedStorage:WaitForChild("Shared")
+const Modules = Shared:WaitForChild("Modules")
+const Signal = require(ReplicatedStorage.Packages.Signal)
+const ObjectPoolModule = require(Modules.ObjectPool)
+const Network = require(ReplicatedStorage.Network.ObjectPackets)
+--const Promise = require(ReplicatedStorage.Packages.Promise) -- Will be used later. --
+const Utils = require(Shared.Services.ObjectService.ObjectServiceUtils)
+const StateMachine = require(Modules.StateMachine)
 
 type ModelPool = ObjectPoolModule.ObjectPool<Model>
 
@@ -22,6 +24,7 @@ type ClientObject = {
 	DragDetector: DragDetector,
 	DragConnections: { RBXScriptConnection },
 	GrabbedStates: any,
+	OriginalCollision: { [BasePart]: boolean }?,
 }
 
 type SpawnObjectData = {
@@ -48,26 +51,70 @@ type DragRejectedData = {
 	Pivot: CFrame,
 }
 
-local Controller = {
+-- Constants --
+-- It is a little SMALLER than the server's limit, so the client ends the drag first and the server (which has the
+-- final say) only rejects cheaters or really laggy connections, not honest players standing right at the edge.
+const MAX_DRAG_DISTANCE = Utils.MAX_DROP_DISTANCE - Utils.CLIENT_DRAG_MARGIN
+
+-- Attempts are spaced wider than the server's limiter refill (one per 2s), so a retry is never rate limited.
+const SYNC_MAX_ATTEMPTS = 5
+const SYNC_RETRY_SECONDS = 2.5
+
+const Controller = {
 	ObjectSpawned = Signal.new(),
 	ObjectRemoved = Signal.new(),
 	DragRejected = Signal.new(),
 }
 
-local _objects: { [number]: ClientObject } = {}
-local _pools: { [string]: ModelPool } = {}
+const _objects: { [number]: ClientObject } = {}
+const _Pools: { [string]: ModelPool } = {}
 
+-- Private states --
 local _templates: Instance? = nil
 local _folder: Folder? = nil
 local _initialized = false
+local _activeDrag: ClientObject? = nil
+local _dragOrigin: Vector3? = nil
+local _dragUpdateElapsed: number = 0
 
-local _objectLimit = 100
+const _objectLimit = Utils.MAX_OBJECTS_PER_PLAYER
 local _currentObjects = 0
 
-local function createPool(Name: string): ModelPool
+const function disableObjectCollision(Object: ClientObject)
+	local OriginalCollision: { [BasePart]: boolean } = {}
+
+	for _, Instance in Object.Model:GetDescendants() do
+		if not Instance:IsA("BasePart") then
+			continue
+		end
+
+		OriginalCollision[Instance] = Instance.CanCollide
+		Instance.CanCollide = false
+	end
+
+	Object.OriginalCollision = OriginalCollision
+end
+
+const function restoreObjectCollision(Object: ClientObject)
+	const OriginalCollision = Object.OriginalCollision
+
+	if not OriginalCollision then
+		return
+	end
+
+	for Part, CanCollide in OriginalCollision do
+		if Part.Parent then
+			Part.CanCollide = CanCollide
+		end
+	end
+
+	Object.OriginalCollision = nil
+end
+
+const function createPool(Name: string): ModelPool
 	assert(_templates, "ObjectService client is not initialized")
 
-	local Template = _templates:FindFirstChild(Name)
+	const Template = _templates:FindFirstChild(Name)
 	assert(Template and Template:IsA("Model"), `Missing client object template: {Name}`)
 
 	return ObjectPoolModule.new(function()
@@ -79,7 +126,7 @@ local function createPool(Name: string): ModelPool
 		Model:SetAttribute("Health", Template:GetAttribute("Health"))
 		Model:SetAttribute("Grabbed", false)
 
-		local Detector = Model:FindFirstChildOfClass("DragDetector") :: DragDetector?
+		const Detector = Model:FindFirstChildOfClass("DragDetector") :: DragDetector?
 		if Detector then
 			Detector.Enabled = false
 		end
@@ -88,21 +135,21 @@ local function createPool(Name: string): ModelPool
 	end)
 end
 
-local function getPool(Name: string): ModelPool
-	local Pool = _pools[Name]
+const function getPool(Name: string): ModelPool
+	const Pool = _Pools[Name]
 
 	if Pool then
 		return Pool
 	end
 
-	local NewPool = createPool(Name)
+	const NewPool = createPool(Name)
 	NewPool:Warm(Utils.CLIENT_POOL_WARM_COUNT)
-	_pools[Name] = NewPool
+	_Pools[Name] = NewPool
 
 	return NewPool
 end
 
-local function createGrabbedStateMachine(Object: ClientObject)
+const function createGrabbedStateMachine(Object: ClientObject)
 	return StateMachine.new({
 		Initial = "UnGrabbed",
 
@@ -124,20 +171,40 @@ local function createGrabbedStateMachine(Object: ClientObject)
 	})
 end
 
-local function setGrabbed(Id: number, Grabbed: boolean)
-	local Object = _objects[Id]
+const function setGrabbed(Id: number, Grabbed: boolean)
+	const Object = _objects[Id]
 
 	if not Object then
 		return
 	end
 
-	local TargetState = if Grabbed then "Grabbed" else "UnGrabbed"
+	const TargetState = if Grabbed then "Grabbed" else "UnGrabbed"
 	Object.GrabbedStates:Transition(TargetState)
 end
 
-local function createDragDetector(Object: ClientObject): DragDetector
-	local Existing = Object.Model:FindFirstChildOfClass("DragDetector") :: DragDetector?
-	local Detector = (Existing or Instance.new("DragDetector")) :: DragDetector
+const function finishDrag(Object: ClientObject, Force: boolean?)
+	if _activeDrag ~= Object then
+		return
+	end
+
+	_activeDrag = nil
+	_dragUpdateElapsed = 0
+
+	restoreObjectCollision(Object)
+
+	if Force then
+		Object.DragDetector.Enabled = false
+	end
+
+	Network.packets.DropObject.send({
+		Id = Object.Id,
+		Pivot = Object.Model:GetPivot(),
+	})
+end
+
+const function createDragDetector(Object: ClientObject): DragDetector
+	const Existing = Object.Model:FindFirstChildOfClass("DragDetector") :: DragDetector?
+	const Detector = (Existing or Instance.new("DragDetector")) :: DragDetector
 
 	Detector.Name = "ObjectDragDetector"
 	Detector.RunLocally = true
@@ -145,6 +212,7 @@ local function createDragDetector(Object: ClientObject): DragDetector
 	Detector.ResponseStyle = Enum.DragDetectorResponseStyle.Geometric
 	Detector.Enabled = true
 	Detector.PermissionPolicy = Enum.DragDetectorPermissionPolicy.Scriptable
+
 	Detector:SetPermissionPolicyFunction(function(Player)
 		return Player == Players.LocalPlayer
 	end)
@@ -154,15 +222,23 @@ local function createDragDetector(Object: ClientObject): DragDetector
 	return Detector
 end
 
-local function connectDragEvents(Object: ClientObject)
-	local Detector = Object.DragDetector
-
+const function connectDragEvents(Object: ClientObject)
 	table.insert(
 		Object.DragConnections,
-		Detector.DragStart:Connect(function()
+		Object.DragDetector.DragStart:Connect(function()
 			if _objects[Object.Id] ~= Object then
 				return
 			end
+
+			if _activeDrag then
+				return
+			end
+
+			_activeDrag = Object
+			_dragUpdateElapsed = 0
+			_dragOrigin = Object.Model:GetPivot().Position
+
+			disableObjectCollision(Object)
 
 			Network.packets.BeginDrag.send(Object.Id)
 		end)
@@ -170,21 +246,17 @@ local function connectDragEvents(Object: ClientObject)
 
 	table.insert(
 		Object.DragConnections,
-		Detector.DragEnd:Connect(function()
+		Object.DragDetector.DragEnd:Connect(function()
 			if _objects[Object.Id] ~= Object then
 				return
 			end
 
-			local Pivot = Object.Model:GetPivot()
-			Network.packets.DropObject.send({
-				Id = Object.Id,
-				Pivot = Pivot,
-			})
+			finishDrag(Object)
 		end)
 	)
 end
 
-local function spawnObject(Data: SpawnObjectData)
+const function spawnObject(Data: SpawnObjectData)
 	if _objects[Data.Id] then
 		return
 	end
@@ -196,8 +268,8 @@ local function spawnObject(Data: SpawnObjectData)
 		return
 	end
 
-	local Pool = getPool(Data.Name)
-	local Model = Pool:Acquire()
+	const Pool = getPool(Data.Name)
+	const Model = Pool:Acquire()
 
 	Model:SetAttribute("Id", Data.Id)
 	Model:SetAttribute("Health", Data.Health)
@@ -205,13 +277,12 @@ local function spawnObject(Data: SpawnObjectData)
 	Model:PivotTo(Data.Pivot)
 	Model.Parent = _folder
 
-	-- Old templates may still contain the ProximityPrompt used by the previous interaction system.
-	local OldPrompt = Model:FindFirstChild("Grab", true)
+	const OldPrompt = Model:FindFirstChild("Grab", true)
 	if OldPrompt and OldPrompt:IsA("ProximityPrompt") then
 		OldPrompt.Enabled = false
 	end
 
-	local Object: ClientObject = {
+	const Object: ClientObject = {
 		Id = Data.Id,
 		Name = Data.Name,
 		Model = Model,
@@ -233,8 +304,8 @@ local function spawnObject(Data: SpawnObjectData)
 	Controller.ObjectSpawned:Fire(Object)
 end
 
-local function updateObject(Data: UpdateObjectData)
-	local Object = _objects[Data.Id]
+const function updateObject(Data: UpdateObjectData)
+	const Object = _objects[Data.Id]
 
 	if not Object then
 		return
@@ -261,10 +332,14 @@ function Controller.setGrabbed(Id: number, Grabbed: boolean): ()
 end
 
 function Controller.despawnObject(Id: number): ()
-	local Object = _objects[Id]
+	const Object = _objects[Id]
 
 	if not Object then
 		return
+	end
+
+	if _activeDrag == Object then
+		_activeDrag = nil
 	end
 
 	_objects[Id] = nil
@@ -276,9 +351,10 @@ function Controller.despawnObject(Id: number): ()
 	table.clear(Object.DragConnections)
 
 	Object.GrabbedStates:Destroy()
+	restoreObjectCollision(Object)
 	Object.DragDetector.Enabled = false
 
-	local Pool = _pools[Object.Name]
+	const Pool = _Pools[Object.Name]
 
 	if Pool then
 		Pool:Release(Object.Model)
@@ -296,10 +372,10 @@ function Controller.init(): ()
 
 	_templates = Utils.GetTemplateFolder()
 
-	local Folder = Instance.new("Folder")
-	Folder.Name = "LocalObjects"
-	Folder.Parent = workspace
-	_folder = Folder
+	const folder = Instance.new("Folder")
+	folder.Name = "LocalObjects"
+	folder.Parent = workspace
+	_folder = folder
 
 	Network.packets.SpawnObject.listen(spawnObject)
 	Network.packets.UpdateObject.listen(updateObject)
@@ -313,20 +389,30 @@ function Controller.init(): ()
 	end)
 
 	Network.packets.ObjectPosition.listen(function(Data: ObjectPositionData)
-		local Object = _objects[Data.Id]
+		const Object = _objects[Data.Id]
+
 		if Object then
 			Object.Model:PivotTo(Data.Pivot)
+			Object.DragDetector.Enabled = true
 		end
 	end)
 
 	Network.packets.DragRejected.listen(function(Data: DragRejectedData)
-		local Object = _objects[Data.Id]
+		const Object = _objects[Data.Id]
+
 		if not Object then
 			return
 		end
 
+		if _activeDrag == Object then
+			_activeDrag = nil
+			_dragUpdateElapsed = 0
+		end
+
+		restoreObjectCollision(Object)
 		Object.DragDetector.Enabled = false
 		Object.Model:PivotTo(Data.Pivot)
+
 		setGrabbed(Data.Id, false)
 
 		task.defer(function()
@@ -336,6 +422,72 @@ function Controller.init(): ()
 		end)
 
 		Controller.DragRejected:Fire(Data.Id, Data.Reason)
+	end)
+
+	local Synced = false
+
+	Network.packets.SyncComplete.listen(function()
+		Synced = true
+	end)
+
+	task.spawn(function()
+		for _ = 1, SYNC_MAX_ATTEMPTS do
+			Network.packets.ClientReady.send(nil)
+
+			local Waited = 0
+
+			while not Synced and Waited < SYNC_RETRY_SECONDS do
+				Waited += task.wait(0.1)
+			end
+
+			if Synced then
+				return
+			end
+		end
+
+		warn("[ObjectService] Server never answered ClientReady; objects spawned before now may be missing")
+	end)
+
+	-- Continuously validate drag distance, even when the mouse is stationary.
+	RunService.Heartbeat:Connect(function(deltaTime)
+		const Object = _activeDrag
+
+		if not Object then
+			_dragUpdateElapsed = 0
+			return
+		end
+
+		_dragUpdateElapsed += deltaTime
+
+		if _dragUpdateElapsed >= 0.1 then
+			_dragUpdateElapsed = 0
+
+			Network.packets.DragPosition.send({
+				Id = Object.Id,
+				Pivot = Object.Model:GetPivot(),
+			})
+		end
+
+		if _objects[Object.Id] ~= Object then
+			_activeDrag = nil
+			return
+		end
+
+		const character = Players.LocalPlayer.Character
+		const root = character and character:FindFirstChild("HumanoidRootPart")
+
+		if not root or not root:IsA("BasePart") then
+			finishDrag(Object, true)
+			return
+		end
+
+		const distance = (root.Position - Object.Model:GetPivot().Position).Magnitude
+
+		const OriginDistance = if _dragOrigin then (root.Position - _dragOrigin).Magnitude else 0
+
+		if distance > MAX_DRAG_DISTANCE or OriginDistance > MAX_DRAG_DISTANCE then
+			finishDrag(Object, true)
+		end
 	end)
 
 	_initialized = true
