@@ -505,14 +505,27 @@ end
 
 function Server.spawnObject(Player: Player, Name: string, Pivot: CFrame)
 	return Promise.try(function()
-		const Objects = getPlayerObjects(Player)
+		local Objects = getPlayerObjects(Player)
 
-		-- FIX (cap bypass): the 100-object limit used to live only in BuildingService, so anything calling
-		-- ObjectService.spawnObject directly (like the old test code in Server.server.luau) ignored it.
-		-- The cap is enforced here, at the one place every object goes through.
-		assert(countObjects(Player) < Utils.MAX_OBJECTS_PER_PLAYER, "Object limit reached")
+		-- Enforce the per-player object limit.
+		if countObjects(Player) >= Utils.MAX_OBJECTS_PER_PLAYER then
+			local OldestId: number? = nil
 
-		const Object = createObjectInfo(Name, Pivot)
+			-- Object IDs increase monotonically, so the lowest ID
+			-- belonging to this player is their oldest object.
+			for Id in Objects do
+				if OldestId == nil or Id < OldestId then
+					OldestId = Id
+				end
+			end
+
+			if OldestId ~= nil then
+				Server.despawnObject(Player, OldestId)
+			end
+		end
+
+		-- Create the new object after removing the oldest one.
+		local Object = createObjectInfo(Name, Pivot)
 
 		Objects[Object.Id] = Object
 		_runtimes[Player][Object.Id] = createRuntime(Player, Object)

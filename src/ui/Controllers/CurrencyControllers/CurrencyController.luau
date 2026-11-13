@@ -1,4 +1,5 @@
 --!strict
+--!native
 
 const Players = game:GetService("Players")
 const ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,6 +18,12 @@ const Data = require(Shared.Data.Data).client
 
 const CurrencyController = {}
 
+-- Toggle positions --
+local TOGGLE_SHOWN_POSITION = UDim2.fromOffset(417, 515)
+
+--// Same corner the spawner and explorer toggles collapse to (stacked below them)
+local TOGGLE_CORNER_POSITION = UDim2.fromOffset(30, 515)
+
 -- Private states --
 local _toggle: TextButton? = nil
 local _currencies: CanvasGroup? = nil
@@ -24,6 +31,7 @@ local _shown = true
 local _trove = Trove.new()
 local _visibleTween: any = nil
 local _hoverTween: any = nil
+local _positionTween: any = nil
 
 local function cancel(tween: any)
 	if tween then
@@ -32,19 +40,24 @@ local function cancel(tween: any)
 end
 
 local function setShown(shown: boolean)
-	const currencies = _currencies :: CanvasGroup
-	const toggle = _toggle :: TextButton
+	local currencies = _currencies :: CanvasGroup
+	local toggle = _toggle :: TextButton
 
 	_shown = shown
 	cancel(_visibleTween)
+	cancel(_positionTween)
 
 	toggle.Text = if shown then "Hide" else "Show"
+	toggle.BackgroundColor3 = if shown then UITheme.Colors.Error else UITheme.Colors.Success
+
+	_positionTween = TweenUtil.Play(
+		toggle :: any,
+		TweenInfo.new(UITheme.Animation.Normal),
+		{ Position = if shown then TOGGLE_SHOWN_POSITION else TOGGLE_CORNER_POSITION }
+	)
 
 	if shown then
-		(_toggle :: TextButton).BackgroundColor3 = UITheme.Colors.Success
 		currencies.Visible = true
-	else
-		(_toggle :: TextButton).BackgroundColor3 = UITheme.Colors.Error
 	end
 
 	local tween = TweenUtil.Play(
@@ -52,13 +65,6 @@ local function setShown(shown: boolean)
 		TweenInfo.new(UITheme.Animation.Normal),
 		{ GroupTransparency = if shown then 0 else 1 }
 	)
-
-	TweenUtil.Play(
-		currencies:WaitForChild("UIStroke"),
-		TweenInfo.new(UITheme.Animation.Normal),
-		{ Transparency = if shown then 0 else 1 }
-	)
-
 	_visibleTween = tween
 
 	if not shown and tween then
@@ -75,20 +81,21 @@ function CurrencyController.init(): ()
 		return
 	end
 
-	const screenGui = playerGui:WaitForChild("Currency") :: ScreenGui
-	const toggle = screenGui:WaitForChild("Button") :: TextButton
-	const currencies = screenGui:WaitForChild("Currencies") :: CanvasGroup
-	const money = currencies:WaitForChild("Money") :: TextLabel
+	local screenGui = playerGui:WaitForChild("Currency") :: ScreenGui
+	local toggle = screenGui:WaitForChild("Button") :: TextButton
+	local currencies = screenGui:WaitForChild("Currencies") :: CanvasGroup
+	local money = currencies:WaitForChild("Money") :: TextLabel
 
 	_toggle = toggle
 	_currencies = currencies
 
 	money.TextColor3 = UITheme.Colors.Success
 	toggle.Text = "Hide"
-	toggle.BackgroundColor3 = UITheme.Colors.Success
+	toggle.BackgroundColor3 = UITheme.Colors.Error
 
+	--money.Text = "Money: " .. Data.currency.Get() --
 	_trove:Add(Data.currency.Changed(function(currency)
-		money.Text = "Money: " .. currency
+		money.Text = "Money: " .. tostring(currency)
 	end))
 
 	ButtonClass.NewButton(toggle, {
@@ -128,6 +135,7 @@ end
 function CurrencyController.Clean(): ()
 	cancel(_visibleTween)
 	cancel(_hoverTween)
+	cancel(_positionTween)
 	_trove:Clean()
 	_toggle = nil
 	_currencies = nil
