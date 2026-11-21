@@ -1,43 +1,39 @@
 --!strict
 --!native
 
---// Services
-local GuiService = game:GetService("GuiService")
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
+const GuiService = game:GetService("GuiService")
+const Players = game:GetService("Players")
+const ReplicatedStorage = game:GetService("ReplicatedStorage")
+const RunService = game:GetService("RunService")
+const UserInputService = game:GetService("UserInputService")
 
---// Player
-local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+const LocalPlayer = Players.LocalPlayer
+const PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
---// Dependencies
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local UI = ReplicatedStorage:WaitForChild("UI")
+const Shared = ReplicatedStorage:WaitForChild("Shared")
+const UI = ReplicatedStorage:WaitForChild("UI")
 
-local Data = require(Shared.Data.Data)
-local Signal = require(ReplicatedStorage.Packages.Signal)
-local ObjectUtils = require(Shared.Services.ObjectService.ObjectServiceUtils)
+const Data = require(Shared.Data.Data)
+const Signal = require(ReplicatedStorage.Packages.Signal)
+const ObjectUtils = require(Shared.Services.ObjectService.ObjectServiceUtils)
 
-local ButtonClass = require(UI.Classes.ButtonClass)
-local TweenUtil = require(UI.Utility.TweenUtils)
-local UITheme = require(UI.Utility.UIThemes)
+const ButtonClass = require(UI.Classes.ButtonClass)
+const TweenUtil = require(UI.Utility.TweenUtils)
+const UITheme = require(UI.Utility.UIThemes)
 
---// Types
+-- Types --
 type PreviewData = {
 	Model: Model,
 	BasePivot: CFrame,
 	Angle: number,
 }
 
---// Controller
-local ExplorerController = {
+const ExplorerController = {
 	ObjectSelected = Signal.new(),
 	VisibilityChanged = Signal.new(),
 }
 
---// Private state
+-- Private states --
 local _explorer: CanvasGroup? = nil
 local _toggle: TextButton? = nil
 local _scrollingFrame: ScrollingFrame? = nil
@@ -52,23 +48,22 @@ local _visibleTween: Tween? = nil
 local _hoverTween: Tween? = nil
 local _visibilityConnection: RBXScriptConnection? = nil
 local _renderConnection: RBXScriptConnection? = nil
-local _inventoryConnections: { () -> () } = {}
 
-local _previewModels: { [number]: PreviewData } = {}
-local _entryButtons: { [number]: TextButton } = {}
+const _inventoryConnections: { () -> () } = {}
+const _previewModels: { [number]: PreviewData } = {}
+const _entryButtons: { [number]: TextButton } = {}
 
-local BUTTON_ID = "ToggleExplorer"
-local ENTRY_PREFIX = "InventoryEntry_"
-local PREVIEW_ROTATION_SPEED = 1.1
+const BUTTON_ID = "ToggleExplorer"
+const ENTRY_PREFIX = "InventoryEntry_"
+const PREVIEW_ROTATION_SPEED = 1.1
 
---// Utilities
-local function cancelTween(Tween: Tween?)
+const function cancelTween(Tween: Tween?)
 	if Tween then
 		TweenUtil.Cancel(Tween)
 	end
 end
 
-local function cancelVisibilityTween()
+const function cancelVisibilityTween()
 	cancelTween(_visibleTween)
 	_visibleTween = nil
 
@@ -78,8 +73,8 @@ local function cancelVisibilityTween()
 	end
 end
 
-local function getTemplateForId(Id: number): Model?
-	local Folder = ObjectUtils.GetTemplateFolder()
+const function getTemplateForId(Id: number): Model?
+	const Folder = ObjectUtils.GetTemplateFolder()
 
 	for _, Child in Folder:GetChildren() do
 		if not Child:IsA("Model") then
@@ -96,7 +91,7 @@ local function getTemplateForId(Id: number): Model?
 	end
 
 	if Id == 1 then
-		local DefaultTemplate = Folder:FindFirstChild("WoodenCrate")
+		const DefaultTemplate = Folder:FindFirstChild("WoodenCrate")
 
 		if DefaultTemplate and DefaultTemplate:IsA("Model") then
 			return DefaultTemplate
@@ -106,8 +101,8 @@ local function getTemplateForId(Id: number): Model?
 	return nil
 end
 
-local function clearEntries()
-	local ScrollingFrame = _scrollingFrame
+const function clearEntries()
+	const ScrollingFrame = _scrollingFrame
 
 	if not ScrollingFrame then
 		return
@@ -123,9 +118,9 @@ local function clearEntries()
 	table.clear(_entryButtons)
 end
 
-local function updateSelectionVisuals()
+const function updateSelectionVisuals()
 	for Id, Button in _entryButtons do
-		local Stroke = Button:FindFirstChildOfClass("UIStroke")
+		const Stroke = Button:FindFirstChildOfClass("UIStroke")
 
 		if Stroke then
 			Stroke.Color = if Id == _selectedId then UITheme.Colors.Primary else UITheme.Colors.Secondary
@@ -136,12 +131,11 @@ local function updateSelectionVisuals()
 	end
 end
 
---// Viewport previews
-local function createPreview(Viewport: ViewportFrame, Template: Model, Id: number)
-	local World = Instance.new("WorldModel")
+const function createPreview(Viewport: ViewportFrame, Template: Model, Id: number)
+	const World = Instance.new("WorldModel")
 	World.Parent = Viewport
 
-	local PreviewModel = Template:Clone()
+	const PreviewModel = Template:Clone()
 	PreviewModel.Name = "PreviewModel"
 
 	for _, Descendant in PreviewModel:GetDescendants() do
@@ -159,16 +153,16 @@ local function createPreview(Viewport: ViewportFrame, Template: Model, Id: numbe
 
 	PreviewModel.Parent = World
 
-	local BoundingCFrame, BoundingSize = PreviewModel:GetBoundingBox()
-	local BoundingOffset = PreviewModel:GetPivot():ToObjectSpace(BoundingCFrame)
+	const BoundingCFrame, BoundingSize = PreviewModel:GetBoundingBox()
+	const BoundingOffset = PreviewModel:GetPivot():ToObjectSpace(BoundingCFrame)
 
 	PreviewModel:PivotTo(BoundingOffset:Inverse())
 
-	local LargestDimension = math.max(BoundingSize.X, BoundingSize.Y, BoundingSize.Z, 1)
+	const LargestDimension = math.max(BoundingSize.X, BoundingSize.Y, BoundingSize.Z, 1)
 
-	local Distance = LargestDimension * 1.8
+	const Distance = LargestDimension * 1.8
 
-	local Camera = Instance.new("Camera")
+	const Camera = Instance.new("Camera")
 	Camera.Name = "PreviewCamera"
 	Camera.FieldOfView = 38
 	Camera.CFrame = CFrame.lookAt(Vector3.new(Distance, Distance * 0.55, Distance), Vector3.zero)
@@ -183,9 +177,8 @@ local function createPreview(Viewport: ViewportFrame, Template: Model, Id: numbe
 	}
 end
 
---// Tooltip
-local function showTooltip(Name: string)
-	local Tooltip = _tooltip
+const function showTooltip(Name: string)
+	const Tooltip = _tooltip
 
 	if not Tooltip then
 		return
@@ -196,7 +189,7 @@ local function showTooltip(Name: string)
 	Tooltip.Visible = true
 end
 
-local function hideTooltip()
+const function hideTooltip()
 	_hoveredName = nil
 
 	if _tooltip then
@@ -204,17 +197,16 @@ local function hideTooltip()
 	end
 end
 
---// Inventory entries
-local function createEntry(Id: number, Template: Model?, Amount: number)
-	local ScrollingFrame = _scrollingFrame
+const function createEntry(Id: number, Template: Model?, Amount: number)
+	const ScrollingFrame = _scrollingFrame
 
 	if not ScrollingFrame then
 		return
 	end
 
-	local ObjectName = if Template then Template.Name else `Unknown item #{Id}`
+	const ObjectName = if Template then Template.Name else `Unknown item #{Id}`
 
-	local Button = Instance.new("TextButton")
+	const Button = Instance.new("TextButton")
 	Button.Name = ENTRY_PREFIX .. tostring(Id)
 	Button.Size = UDim2.fromOffset(88, 88)
 	Button.BackgroundColor3 = UITheme.Colors.Surface
@@ -225,16 +217,16 @@ local function createEntry(Id: number, Template: Model?, Amount: number)
 	Button.ZIndex = 2
 	Button.Parent = ScrollingFrame
 
-	local Corner = Instance.new("UICorner")
+	const Corner = Instance.new("UICorner")
 	Corner.CornerRadius = UDim.new(0, 8)
 	Corner.Parent = Button
 
-	local Stroke = Instance.new("UIStroke")
+	const Stroke = Instance.new("UIStroke")
 	Stroke.Color = UITheme.Colors.Secondary
 	Stroke.Thickness = 1
 	Stroke.Parent = Button
 
-	local Viewport = Instance.new("ViewportFrame")
+	const Viewport = Instance.new("ViewportFrame")
 	Viewport.Name = "ObjectViewport"
 	Viewport.BackgroundTransparency = 1
 	Viewport.Position = UDim2.fromOffset(4, 4)
@@ -247,7 +239,7 @@ local function createEntry(Id: number, Template: Model?, Amount: number)
 	end
 
 	if Amount > 1 then
-		local Quantity = Instance.new("TextLabel")
+		const Quantity = Instance.new("TextLabel")
 		Quantity.Name = "Quantity"
 		Quantity.AnchorPoint = Vector2.new(1, 1)
 		Quantity.Position = UDim2.new(1, -5, 1, -5)
@@ -261,7 +253,7 @@ local function createEntry(Id: number, Template: Model?, Amount: number)
 		Quantity.ZIndex = 5
 		Quantity.Parent = Button
 
-		local QuantityCorner = Instance.new("UICorner")
+		const QuantityCorner = Instance.new("UICorner")
 		QuantityCorner.CornerRadius = UDim.new(0, 5)
 		QuantityCorner.Parent = Quantity
 	end
@@ -281,9 +273,8 @@ local function createEntry(Id: number, Template: Model?, Amount: number)
 	_entryButtons[Id] = Button
 end
 
---// Inventory
-local function refreshInventory()
-	local ScrollingFrame = _scrollingFrame
+const function refreshInventory()
+	const ScrollingFrame = _scrollingFrame
 
 	if not ScrollingFrame then
 		return
@@ -291,20 +282,18 @@ local function refreshInventory()
 
 	clearEntries()
 
-	--// Collect inventory counts keyed by template so quantity badges still work
-	local Inventory = Data.client.inventory()
-	local TemplateCounts: { [Model]: number } = {}
+	const Inventory = Data.client.inventory()
+	const TemplateCounts: { [Model]: number } = {}
 
 	for _, Id in Inventory do
-		local Template = getTemplateForId(Id)
+		const Template = getTemplateForId(Id)
 
 		if Template then
 			TemplateCounts[Template] = (TemplateCounts[Template] or 0) + 1
 		end
 	end
 
-	--// Show every object template in the assets folder
-	local Folder = ObjectUtils.GetTemplateFolder()
+	const Folder = ObjectUtils.GetTemplateFolder()
 	local Id = 0
 
 	for _, Child in Folder:GetChildren() do
@@ -319,8 +308,8 @@ local function refreshInventory()
 	updateSelectionVisuals()
 end
 
-local function connectInventory()
-	local Inventory = Data.client.inventory
+const function connectInventory()
+	const Inventory = Data.client.inventory
 
 	table.insert(
 		_inventoryConnections,
@@ -339,7 +328,7 @@ local function connectInventory()
 	refreshInventory()
 end
 
-local function disconnectInventory()
+const function disconnectInventory()
 	for _, Disconnect in _inventoryConnections do
 		Disconnect()
 	end
@@ -347,10 +336,9 @@ local function disconnectInventory()
 	table.clear(_inventoryConnections)
 end
 
---// Visibility
-local function setShown(Shown: boolean)
-	local Explorer = _explorer
-	local Toggle = _toggle
+const function setShown(Shown: boolean)
+	const Explorer = _explorer
+	const Toggle = _toggle
 
 	if not Explorer or not Toggle then
 		return
@@ -367,13 +355,12 @@ local function setShown(Shown: boolean)
 		Explorer.Visible = true
 	end
 
-	local Tween = TweenUtil.Play(Explorer, TweenInfo.new(UITheme.Animation.Normal), {
+	const Tween = TweenUtil.Play(Explorer, TweenInfo.new(UITheme.Animation.Normal), {
 		GroupTransparency = if Shown then 0 else 1,
 	})
 
 	_visibleTween = Tween
 
-	-- Toggle positioning is handled by SpawnerController
 	ExplorerController.VisibilityChanged:Fire(Shown)
 
 	if not Shown then
@@ -393,8 +380,8 @@ local function setShown(Shown: boolean)
 	end
 end
 
-local function connectToggle()
-	local Toggle = _toggle
+const function connectToggle()
+	const Toggle = _toggle
 
 	if not Toggle then
 		return
@@ -427,8 +414,7 @@ local function connectToggle()
 	})
 end
 
---// Preview animation and tooltip tracking
-local function updatePreviews(DeltaTime: number)
+const function updatePreviews(DeltaTime: number)
 	for Id, Preview in _previewModels do
 		if not Preview.Model.Parent then
 			_previewModels[Id] = nil
@@ -441,15 +427,14 @@ local function updatePreviews(DeltaTime: number)
 	end
 
 	if _hoveredName and _tooltip and _tooltip.Visible then
-		local MousePosition = UserInputService:GetMouseLocation()
-		local GuiInset = GuiService:GetGuiInset()
+		const MousePosition = UserInputService:GetMouseLocation()
+		const GuiInset = GuiService:GetGuiInset()
 
 		_tooltip.Position =
 			UDim2.fromOffset(MousePosition.X - GuiInset.X + 14, math.max(0, MousePosition.Y - GuiInset.Y - 30))
 	end
 end
 
---// Public API
 function ExplorerController.Show()
 	setShown(true)
 end
@@ -490,16 +475,15 @@ function ExplorerController.Clean()
 	_initialized = false
 end
 
---// Initialization
 function ExplorerController.init()
 	if _initialized then
 		return
 	end
 
-	local ScreenGui = PlayerGui:WaitForChild("Explorer") :: ScreenGui
-	local Explorer = ScreenGui:WaitForChild("ExplorerUI") :: CanvasGroup
-	local Toggle = ScreenGui:WaitForChild("ToggleExplorer") :: TextButton
-	local ScrollingFrame = Explorer:WaitForChild("ScrollingFrame") :: ScrollingFrame
+	const ScreenGui = PlayerGui:WaitForChild("Explorer") :: ScreenGui
+	const Explorer = ScreenGui:WaitForChild("ExplorerUI") :: CanvasGroup
+	const Toggle = ScreenGui:WaitForChild("ToggleExplorer") :: TextButton
+	const ScrollingFrame = Explorer:WaitForChild("ScrollingFrame") :: ScrollingFrame
 
 	_explorer = Explorer
 	_toggle = Toggle
@@ -508,7 +492,7 @@ function ExplorerController.init()
 	ScrollingFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	ScrollingFrame.CanvasSize = UDim2.fromOffset(0, 0)
 
-	local Tooltip = Instance.new("TextLabel")
+	const Tooltip = Instance.new("TextLabel")
 	Tooltip.Name = "ExplorerObjectTooltip"
 	Tooltip.AnchorPoint = Vector2.zero
 	Tooltip.AutomaticSize = Enum.AutomaticSize.XY
@@ -526,14 +510,14 @@ function ExplorerController.init()
 	Tooltip.ZIndex = 100
 	Tooltip.Parent = PlayerGui:WaitForChild("Explorer")
 
-	local TooltipPadding = Instance.new("UIPadding")
+	const TooltipPadding = Instance.new("UIPadding")
 	TooltipPadding.PaddingLeft = UDim.new(0, 8)
 	TooltipPadding.PaddingRight = UDim.new(0, 8)
 	TooltipPadding.PaddingTop = UDim.new(0, 4)
 	TooltipPadding.PaddingBottom = UDim.new(0, 4)
 	TooltipPadding.Parent = Tooltip
 
-	local TooltipCorner = Instance.new("UICorner")
+	const TooltipCorner = Instance.new("UICorner")
 	TooltipCorner.CornerRadius = UDim.new(0, 5)
 	TooltipCorner.Parent = Tooltip
 

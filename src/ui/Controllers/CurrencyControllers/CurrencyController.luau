@@ -19,29 +19,28 @@ const Data = require(Shared.Data.Data).client
 const CurrencyController = {}
 
 -- Toggle positions --
-local TOGGLE_SHOWN_POSITION = UDim2.fromOffset(417, 515)
-
---// Same corner the spawner and explorer toggles collapse to (stacked below them)
-local TOGGLE_CORNER_POSITION = UDim2.fromOffset(30, 515)
+const TOGGLE_SHOWN_POSITION = UDim2.fromOffset(417, 515)
+const TOGGLE_CORNER_POSITION = UDim2.fromOffset(30, 515)
 
 -- Private states --
+const _trove = Trove.new()
+
 local _toggle: TextButton? = nil
 local _currencies: CanvasGroup? = nil
 local _shown = true
-local _trove = Trove.new()
 local _visibleTween: any = nil
 local _hoverTween: any = nil
 local _positionTween: any = nil
 
-local function cancel(tween: any)
+const function cancel(tween: any)
 	if tween then
 		TweenUtil.Cancel(tween)
 	end
 end
 
-local function setShown(shown: boolean)
-	local currencies = _currencies :: CanvasGroup
-	local toggle = _toggle :: TextButton
+const function setShown(shown: boolean)
+	const currencies = _currencies :: CanvasGroup
+	const toggle = _toggle :: TextButton
 
 	_shown = shown
 	cancel(_visibleTween)
@@ -60,7 +59,7 @@ local function setShown(shown: boolean)
 		currencies.Visible = true
 	end
 
-	local tween = TweenUtil.Play(
+	const tween = TweenUtil.Play(
 		currencies :: any,
 		TweenInfo.new(UITheme.Animation.Normal),
 		{ GroupTransparency = if shown then 0 else 1 }
@@ -81,10 +80,10 @@ function CurrencyController.init(): ()
 		return
 	end
 
-	local screenGui = playerGui:WaitForChild("Currency") :: ScreenGui
-	local toggle = screenGui:WaitForChild("Button") :: TextButton
-	local currencies = screenGui:WaitForChild("Currencies") :: CanvasGroup
-	local money = currencies:WaitForChild("Money") :: TextLabel
+	const screenGui = playerGui:WaitForChild("Currency") :: ScreenGui
+	const toggle = screenGui:WaitForChild("Button") :: TextButton
+	const currencies = screenGui:WaitForChild("Currencies") :: CanvasGroup
+	const money = currencies:WaitForChild("Money") :: TextLabel
 
 	_toggle = toggle
 	_currencies = currencies

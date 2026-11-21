@@ -1,11 +1,11 @@
 --!strict
 --!native
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Network = require(ReplicatedStorage:WaitForChild("Network"):WaitForChild("BuildingPackets"))
-local Signal = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Signal"))
+const ReplicatedStorage = game:GetService("ReplicatedStorage")
+const Network = require(ReplicatedStorage:WaitForChild("Network"):WaitForChild("BuildingPackets"))
+const Signal = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Signal"))
 
-local BuildingController = {
+const BuildingController = {
 	SpawnResult = Signal.new(),
 }
 
@@ -25,7 +25,7 @@ function BuildingController.SpawnObject(Name: string, Pivot: CFrame): number?
 
 	_requestId = (_requestId % 4294967295) + 1
 
-	local RequestId = _requestId
+	const RequestId = _requestId
 
 	Network.packets.SpawnObject.send({
 		RequestId = RequestId,

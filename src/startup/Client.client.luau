@@ -1,13 +1,13 @@
 --!strict
 --!native
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+const ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Modules = Shared:WaitForChild("Modules")
+const Shared = ReplicatedStorage:WaitForChild("Shared")
+const Modules = Shared:WaitForChild("Modules")
 
-local ModuleLoader = require(Modules:WaitForChild("ModuleLoader"))
-local Bootstrapper = require(Modules:WaitForChild("Bootstrapper"))
+const ModuleLoader = require(Modules:WaitForChild("ModuleLoader"))
+const Bootstrapper = require(Modules:WaitForChild("Bootstrapper"))
 
 -- Packet namespaces must exist before any service or controller touches them.
 ModuleLoader.loadDescendants(ReplicatedStorage:WaitForChild("Network"))

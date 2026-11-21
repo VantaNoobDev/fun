@@ -54,7 +54,6 @@ type DragRejectedData = {
 -- Constants --
 const MAX_DRAG_DISTANCE = Utils.MAX_DROP_DISTANCE - Utils.CLIENT_DRAG_MARGIN
 
--- Attempts are spaced wider than the server's limiter refill (one per 2s), so a retry is never rate limited.
 const SYNC_MAX_ATTEMPTS = 5
 const SYNC_RETRY_SECONDS = 2.5
 
@@ -78,7 +77,7 @@ const _objectLimit = Utils.MAX_OBJECTS_PER_PLAYER
 local _currentObjects = 0
 
 const function disableObjectCollision(Object: ClientObject)
-	local OriginalCollision: { [BasePart]: boolean } = {}
+	const OriginalCollision: { [BasePart]: boolean } = {}
 
 	for _, Instance in Object.Model:GetDescendants() do
 		if not Instance:IsA("BasePart") then

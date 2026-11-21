@@ -10,7 +10,6 @@ const Modules = Shared:WaitForChild("Modules")
 
 const Promise = require(ReplicatedStorage.Packages.Promise)
 const Signal = require(ReplicatedStorage.Packages.Signal)
--- FIX: NumberUtil is no longer needed here (IsFiniteCFrame moved to Utils); TableUtil is used for cheap counting.
 const TableUtil = require(Modules.TableUtil)
 const RateLimiter = require(Modules.RateLimiter)
 const Network = require(ReplicatedStorage.Network.ObjectPackets)
@@ -45,7 +44,6 @@ type SignalLike<T...> = {
 }
 
 const INTERACT_DISTANCE = 15
--- FIX (duplicated constants): comes from Utils now, shared with the client and BuildingService.
 const MAX_DROP_DISTANCE = Utils.MAX_DROP_DISTANCE
 const MAX_DRAG_DISPLACEMENT = 80
 const INTERACTION_COOLDOWN = 0.5
@@ -59,18 +57,10 @@ const Server = {
 const _objects = setmetatable({} :: { [Player]: { [number]: ObjectInfo } }, { __mode = "k" })
 const _runtimes = setmetatable({} :: { [Player]: { [number]: ObjectRuntime } }, { __mode = "k" })
 const _heldObjects = setmetatable({} :: { [Player]: number }, { __mode = "k" })
-
--- Latest client-reported position while an object is being dragged.
 const _dragPivots = setmetatable({} :: { [Player]: CFrame }, { __mode = "k" })
 
 const _limiter = RateLimiter.new(Utils.INTERACT_RATE_CAPACITY, Utils.INTERACT_RATE_REFILL)
-
--- FIX (unthrottled drag packets): only BeginDrag was rate limited before. DragPosition and DropObject were free,
--- and a DropObject for an object that wasn't grabbed even made the server answer with a DragRejected packet per
--- request (an exploiter could use the server as an amplifier). They share one bucket, separate from BeginDrag's.
 const _dragLimiter = RateLimiter.new(Utils.DRAG_RATE_CAPACITY, Utils.DRAG_RATE_REFILL)
-
--- FIX (initial sync): ClientReady triggers a full snapshot, so it must not be spammable either.
 const _syncLimiter = RateLimiter.new(Utils.SYNC_RATE_CAPACITY, Utils.SYNC_RATE_REFILL)
 
 -- Private states --
@@ -81,8 +71,6 @@ local _initPromise: any = nil
 const function snapshot(Object: ObjectInfo): ObjectInfo
 	return table.clone(Object)
 end
-
--- FIX (duplicated isFiniteCFrame): removed. Utils.IsFiniteCFrame is the single shared implementation.
 
 const function getTemplate(Name: string): Model
 	assert(_templates, "ObjectService is not initialized")
@@ -100,10 +88,7 @@ const function getPlayerObjects(Player: Player): { [number]: ObjectInfo }
 	return Objects
 end
 
--- FIX (expensive counting): counts a player's objects WITHOUT cloning them. BuildingService used to call
--- getObjects(), which snapshots (table.clone) every single object, just to run `Count += 1` over the result.
 const function countObjects(Player: Player): number
-	-- `:: any` because Luau table indexers are invariant: { [number]: ObjectInfo } doesn't match { [unknown]: unknown }.
 	return TableUtil.Count(getPlayerObjects(Player) :: any)
 end
 
@@ -150,7 +135,6 @@ const function rejectDrag(Player: Player, Object: ObjectInfo, Reason: string)
 	}, Player)
 end
 
--- Releases the currently held object and restores its last confirmed position.
 const function releaseHeldObject(Player: Player, Object: ObjectInfo, Reason: string)
 	const Runtime = getRuntime(Player, Object.Id)
 
@@ -312,13 +296,11 @@ const function onBeginDrag(Id: number, Player: Player?)
 	Runtime.InteractableStates:Transition("Cooldown")
 end
 
--- Receives the current local drag position from the client.
 const function onDragPosition(Data: { Id: number, Pivot: CFrame }, Player: Player?)
 	if not Player or Player.Parent == nil then
 		return
 	end
 
-	-- FIX: rate limited. Silent on purpose: answering a flood would just move the spam to our outgoing traffic.
 	if not _dragLimiter:Allow(Player) then
 		return
 	end
@@ -353,8 +335,6 @@ const function onDragPosition(Data: { Id: number, Pivot: CFrame }, Player: Playe
 		return
 	end
 
-	-- Keep this separate from Object.Pivot.
-	-- Object.Pivot remains the last confirmed position until the object is dropped.
 	_dragPivots[Player] = Data.Pivot
 end
 
@@ -363,9 +343,6 @@ const function onDropObject(Data: { Id: number, Pivot: CFrame }, Player: Player?
 		return
 	end
 
-	-- FIX: rate limited, and silent (no DragRejected reply) when over the limit so it can't be used as an amplifier.
-	-- A legit client sends at most one drop per drag, so it never reaches this. If a drop is ever swallowed the
-	-- Heartbeat distance check in updateHeldObjects still releases the object, so nothing stays grabbed forever.
 	if not _dragLimiter:Allow(Player) then
 		return
 	end
@@ -421,10 +398,6 @@ const function onDropObject(Data: { Id: number, Pivot: CFrame }, Player: Player?
 	Server.ObjectReleased:Fire(Player, snapshot(Object))
 end
 
--- FIX (initial sync gap): the client says "my listeners are registered". We re-send every object we already have
--- (the SpawnObject packets that may have been lost because the client wasn't listening yet) and then acknowledge.
--- It is safe to run more than once: the client ignores SpawnObject for Ids it already has, so the client's
--- retry loop can't create duplicates.
 const function onClientReady(_Data: any, Player: Player?)
 	if not Player or Player.Parent == nil then
 		return
@@ -437,7 +410,7 @@ const function onClientReady(_Data: any, Player: Player?)
 	const Objects = _objects[Player]
 
 	if not Objects then
-		return -- addPlayer hasn't run yet; the client will retry
+		return
 	end
 
 	for _, Object in Objects do
@@ -466,8 +439,6 @@ const function updateHeldObjects()
 
 		const DragPivot = _dragPivots[Player] or Object.Pivot
 
-		-- Judged by the position the client REPORTS for the held object (what the player sees), not by where the
-		-- server last confirmed it, so a crate carried next to the player stays held while they walk.
 		if not isInRange(Player, DragPivot.Position, MAX_DROP_DISTANCE) then
 			releaseHeldObject(Player, Object, "You moved too far away from the object")
 		end
@@ -492,7 +463,6 @@ function Server.getObjects(Player: Player): { [number]: ObjectInfo }
 	return Result
 end
 
--- FIX (expensive counting): cheap count, no cloning. Used by BuildingService instead of getObjects().
 function Server.getObjectCount(Player: Player): number
 	return countObjects(Player)
 end
@@ -505,14 +475,11 @@ end
 
 function Server.spawnObject(Player: Player, Name: string, Pivot: CFrame)
 	return Promise.try(function()
-		local Objects = getPlayerObjects(Player)
+		const Objects = getPlayerObjects(Player)
 
-		-- Enforce the per-player object limit.
 		if countObjects(Player) >= Utils.MAX_OBJECTS_PER_PLAYER then
 			local OldestId: number? = nil
 
-			-- Object IDs increase monotonically, so the lowest ID
-			-- belonging to this player is their oldest object.
 			for Id in Objects do
 				if OldestId == nil or Id < OldestId then
 					OldestId = Id
@@ -524,8 +491,7 @@ function Server.spawnObject(Player: Player, Name: string, Pivot: CFrame)
 			end
 		end
 
-		-- Create the new object after removing the oldest one.
-		local Object = createObjectInfo(Name, Pivot)
+		const Object = createObjectInfo(Name, Pivot)
 
 		Objects[Object.Id] = Object
 		_runtimes[Player][Object.Id] = createRuntime(Player, Object)
@@ -605,7 +571,7 @@ function Server.init()
 		Network.packets.BeginDrag.listen(onBeginDrag)
 		Network.packets.DragPosition.listen(onDragPosition)
 		Network.packets.DropObject.listen(onDropObject)
-		Network.packets.ClientReady.listen(onClientReady) -- FIX: initial sync handshake
+		Network.packets.ClientReady.listen(onClientReady)
 
 		RunService.Heartbeat:Connect(updateHeldObjects)
 

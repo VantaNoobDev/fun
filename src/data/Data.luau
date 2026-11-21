@@ -1,4 +1,5 @@
 --!strict
+--!native
 
 --// Dependencies
 const RunService = game:GetService("RunService")

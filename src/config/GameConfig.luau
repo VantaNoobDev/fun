@@ -1,8 +1,8 @@
 --!strict
 --!native
 
--- Balance settings
--- Most gameplay tuning should happen in this file.
+-- Balance settings --
+-- Most gameplay tuning should happen in this file. --
 
 const GameConfig = {
 	Economy = table.freeze({

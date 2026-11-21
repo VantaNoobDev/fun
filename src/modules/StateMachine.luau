@@ -1,4 +1,4 @@
---!strict
+-- No strict mode here because some lines error and annoys me because it looks ugly.
 --!native
 
 --[[

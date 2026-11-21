@@ -1,55 +1,47 @@
 --!strict
 --!native
 
---// Services
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+const Players = game:GetService("Players")
+const ReplicatedStorage = game:GetService("ReplicatedStorage")
 
---// Player
-local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+const LocalPlayer = Players.LocalPlayer
+const PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
---// Dependencies
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local UI = ReplicatedStorage:WaitForChild("UI")
+const Shared = ReplicatedStorage:WaitForChild("Shared")
+const UI = ReplicatedStorage:WaitForChild("UI")
 
-local ButtonClass = require(UI.Classes.ButtonClass)
-local TweenUtil = require(UI.Utility.TweenUtils)
-local UITheme = require(UI.Utility.UIThemes)
+const ButtonClass = require(UI.Classes.ButtonClass)
+const TweenUtil = require(UI.Utility.TweenUtils)
+const UITheme = require(UI.Utility.UIThemes)
 
-local BuildingController = require(Shared.Controllers.BuildingController)
-local ExplorerController = require(UI.Controllers.ExplorerControllers.ExplorerControllers.ExplorerController)
+const BuildingController = require(Shared.Controllers.BuildingController)
+const ExplorerController = require(UI.Controllers.ExplorerControllers.ExplorerControllers.ExplorerController)
 
---// Controller
-local SpawnerController = {}
+const SpawnerController = {}
 
---// Configuration
-local MAX_SPAWN_QUANTITY = 20
-local SPAWN_INTERVAL = 0.5
+-- Configuration --
+const MAX_SPAWN_QUANTITY = 20
+const SPAWN_INTERVAL = 0.5
 
-local TOGGLE_BUTTON_ID = "ToggleSpawner"
-local SPAWN_BUTTON_ID = "SpawnerUI"
+const TOGGLE_BUTTON_ID = "ToggleSpawner"
+const SPAWN_BUTTON_ID = "SpawnerUI"
 
---// Toggle positions
-local TOGGLE_SPAWNER_SHOWN_POSITION = UDim2.fromScale(0.506, 0.059)
-local TOGGLE_EXPLORER_SHOWN_POSITION = UDim2.fromScale(0.506, 0.168)
+const TOGGLE_SPAWNER_SHOWN_POSITION = UDim2.fromScale(0.506, 0.059)
+const TOGGLE_EXPLORER_SHOWN_POSITION = UDim2.fromScale(0.506, 0.168)
 
---// When the spawner UI is hidden, the toggles shift to X = 0.314
-local TOGGLE_SPAWNER_SPAWNER_HIDDEN_POSITION = UDim2.fromScale(0.314, 0.059)
-local TOGGLE_EXPLORER_SPAWNER_HIDDEN_POSITION = UDim2.fromScale(0.314, 0.168)
+const TOGGLE_SPAWNER_SPAWNER_HIDDEN_POSITION = UDim2.fromScale(0.314, 0.059)
+const TOGGLE_EXPLORER_SPAWNER_HIDDEN_POSITION = UDim2.fromScale(0.314, 0.168)
 
---// When the object explorer is hidden, the toggles shift to X = 0.214
-local TOGGLE_SPAWNER_EXPLORER_HIDDEN_POSITION = UDim2.fromScale(0.214, 0.059)
-local TOGGLE_EXPLORER_EXPLORER_HIDDEN_POSITION = UDim2.fromScale(0.214, 0.168)
+const TOGGLE_SPAWNER_EXPLORER_HIDDEN_POSITION = UDim2.fromScale(0.214, 0.059)
+const TOGGLE_EXPLORER_EXPLORER_HIDDEN_POSITION = UDim2.fromScale(0.214, 0.168)
 
-local TOGGLE_SPAWNER_CORNER_POSITION = UDim2.new(0.06, -50, 0, 50)
-local TOGGLE_EXPLORER_CORNER_POSITION = UDim2.new(0.06, -50, 0, 110)
+const TOGGLE_SPAWNER_CORNER_POSITION = UDim2.new(0.06, -50, 0, 50)
+const TOGGLE_EXPLORER_CORNER_POSITION = UDim2.new(0.06, -50, 0, 110)
 
---// Panel positions
-local SPAWNER_PANEL_DEFAULT_POSITION = UDim2.fromOffset(399, 11)
-local SPAWNER_PANEL_CORNER_POSITION = UDim2.fromOffset(8, 11)
+const SPAWNER_PANEL_DEFAULT_POSITION = UDim2.fromOffset(399, 11)
+const SPAWNER_PANEL_CORNER_POSITION = UDim2.fromOffset(8, 11)
 
---// Private state
+-- Private states --
 local _spawner: CanvasGroup? = nil
 local _toggle: TextButton? = nil
 local _explorerToggle: TextButton? = nil
@@ -73,14 +65,13 @@ local _explorerVisibilityConnection: RBXScriptConnection? = nil
 local _spawnResultConnection: any = nil
 local _selectionConnection: any = nil
 
---// Utilities
-local function cancelTween(Tween: Tween?)
+const function cancelTween(Tween: Tween?)
 	if Tween then
 		TweenUtil.Cancel(Tween)
 	end
 end
 
-local function cancelVisibilityTween()
+const function cancelVisibilityTween()
 	cancelTween(_visibleTween)
 	_visibleTween = nil
 
@@ -90,33 +81,32 @@ local function cancelVisibilityTween()
 	end
 end
 
-local function getSpawnPivot(Index: number): CFrame?
-	local Character = LocalPlayer.Character
-	local Root = Character and Character:FindFirstChild("HumanoidRootPart")
+const function getSpawnPivot(Index: number): CFrame?
+	const Character = LocalPlayer.Character
+	const Root = Character and Character:FindFirstChild("HumanoidRootPart")
 
 	if not Root or not Root:IsA("BasePart") then
 		return nil
 	end
 
-	local Column = (Index - 1) % 5
-	local Row = math.floor((Index - 1) / 5)
+	const Column = (Index - 1) % 5
+	const Row = math.floor((Index - 1) / 5)
 
 	return Root.CFrame * CFrame.new((Column - 2) * 4, 2, -8 - Row * 4)
 end
 
---// Visibility
-local function updateTogglePositions()
-	local Toggle = _toggle
-	local ExplorerToggle = _explorerToggle
-	local Spawner = _spawner
+const function updateTogglePositions()
+	const Toggle = _toggle
+	const ExplorerToggle = _explorerToggle
+	const Spawner = _spawner
 
 	if not Toggle or not ExplorerToggle then
 		return
 	end
 
-	local ExplorerShown = ExplorerController.IsShown()
-	local SpawnerShown = _shown
-	local BothHidden = not SpawnerShown and not ExplorerShown
+	const ExplorerShown = ExplorerController.IsShown()
+	const SpawnerShown = _shown
+	const BothHidden = not SpawnerShown and not ExplorerShown
 
 	local SpawnerPosition, ExplorerPosition
 
@@ -146,7 +136,6 @@ local function updateTogglePositions()
 		Position = ExplorerPosition,
 	})
 
-	--// When the explorer is hidden, the spawner panel takes its place in the corner
 	if Spawner then
 		_spawnerPanelTween = TweenUtil.Play(Spawner, TweenInfo.new(UITheme.Animation.Normal), {
 			Position = if ExplorerShown then SPAWNER_PANEL_DEFAULT_POSITION else SPAWNER_PANEL_CORNER_POSITION,
@@ -154,9 +143,9 @@ local function updateTogglePositions()
 	end
 end
 
-local function setShown(Shown: boolean)
-	local Spawner = _spawner
-	local Toggle = _toggle
+const function setShown(Shown: boolean)
+	const Spawner = _spawner
+	const Toggle = _toggle
 
 	if not Spawner or not Toggle then
 		return
@@ -173,7 +162,7 @@ local function setShown(Shown: boolean)
 		Spawner.Visible = true
 	end
 
-	local Tween = TweenUtil.Play(Spawner, TweenInfo.new(UITheme.Animation.Normal), {
+	const Tween = TweenUtil.Play(Spawner, TweenInfo.new(UITheme.Animation.Normal), {
 		GroupTransparency = if Shown then 0 else 1,
 	})
 
@@ -198,34 +187,33 @@ local function setShown(Shown: boolean)
 	end
 end
 
---// Spawning
-local function spawnObject(Index: number)
-	local Pivot = getSpawnPivot(Index)
+const function spawnObject(Index: number)
+	const Pivot = getSpawnPivot(Index)
 
 	if not Pivot then
 		warn("[SpawnerController] Character is not available")
 		return
 	end
 
-	local RequestId = BuildingController.SpawnObject(_selectedObjectName, Pivot)
+	const RequestId = BuildingController.SpawnObject(_selectedObjectName, Pivot)
 
 	if not RequestId then
 		warn("[SpawnerController] Failed to send spawn request")
 	end
 end
 
-local function spawnBatch()
+const function spawnBatch()
 	if _spawning then
 		return
 	end
 
-	local QuantityBox = _quantity
+	const QuantityBox = _quantity
 
 	if not QuantityBox then
 		return
 	end
 
-	local Quantity = tonumber(QuantityBox.Text)
+	const Quantity = tonumber(QuantityBox.Text)
 
 	if not Quantity or Quantity % 1 ~= 0 then
 		warn("[SpawnerController] Quantity must be a valid integer")
@@ -252,9 +240,8 @@ local function spawnBatch()
 	end)
 end
 
---// Buttons
-local function connectToggle()
-	local Toggle = _toggle
+const function connectToggle()
+	const Toggle = _toggle
 
 	if not Toggle then
 		return
@@ -287,8 +274,8 @@ local function connectToggle()
 	})
 end
 
-local function connectSpawnButton()
-	local SpawnButton = _spawnButton
+const function connectSpawnButton()
+	const SpawnButton = _spawnButton
 
 	if not SpawnButton then
 		return
@@ -319,7 +306,6 @@ local function connectSpawnButton()
 	})
 end
 
---// Public API
 function SpawnerController.Show()
 	setShown(true)
 end
@@ -370,20 +356,19 @@ function SpawnerController.Clean()
 	_initialized = false
 end
 
---// Initialization
 function SpawnerController.init()
 	if _initialized then
 		return
 	end
 
-	local ScreenGui = PlayerGui:WaitForChild("Explorer") :: ScreenGui
+	const ScreenGui = PlayerGui:WaitForChild("Explorer") :: ScreenGui
 
-	local Spawner = ScreenGui:WaitForChild("SpawnerUI") :: CanvasGroup
-	local Toggle = ScreenGui:WaitForChild("ToggleSpawner") :: TextButton
-	local ExplorerToggle = ScreenGui:WaitForChild("ToggleExplorer") :: TextButton
+	const Spawner = ScreenGui:WaitForChild("SpawnerUI") :: CanvasGroup
+	const Toggle = ScreenGui:WaitForChild("ToggleSpawner") :: TextButton
+	const ExplorerToggle = ScreenGui:WaitForChild("ToggleExplorer") :: TextButton
 
-	local Quantity = Spawner:WaitForChild("Quantity") :: TextBox
-	local SpawnButton = Spawner:WaitForChild("Spawn") :: TextButton
+	const Quantity = Spawner:WaitForChild("Quantity") :: TextBox
+	const SpawnButton = Spawner:WaitForChild("Spawn") :: TextButton
 
 	_spawner = Spawner
 	_toggle = Toggle

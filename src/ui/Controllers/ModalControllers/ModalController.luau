@@ -108,7 +108,7 @@ function ModalController.Show(options: ModalOptions): ()
 	message.TextXAlignment = Enum.TextXAlignment.Left
 	message.Parent = dialog
 
-	local function createButton(name: string, text: string, position: UDim2, color: Color3, callback: (() -> ())?)
+	const function createButton(name: string, text: string, position: UDim2, color: Color3, callback: (() -> ())?)
 		const button = Instance.new("TextButton")
 		button.Name = name
 		button.Position = position

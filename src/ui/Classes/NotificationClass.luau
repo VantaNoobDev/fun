@@ -38,7 +38,7 @@ type Fields = {
 }
 export type Notification = typeof(setmetatable({} :: Fields, Notification))
 
-local function makeLabel(
+const function makeLabel(
 	parent: Instance,
 	name: string,
 	text: string,
@@ -161,7 +161,7 @@ end
 function Notification._dismiss(self: Notification, card: CanvasGroup)
 	const index = table.find(self._active, card)
 	if not index then
-		return -- already dismissed or controller destroyed
+		return
 	end
 	table.remove(self._active, index)
 
